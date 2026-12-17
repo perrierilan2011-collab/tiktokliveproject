@@ -5,6 +5,7 @@ const path = require('path');
 const simpleIcons = require('simple-icons');
 const BRANDS = require('./brands');
 const { store, DIRS } = require('./store');
+const blobstore = require('./blobstore');
 const { normalize, slugify, fetchBuffer, imageDimensions, escapeHtml, assertPublicUrl } = require('./util');
 
 // ── Index Simple Icons ───────────────────────────────────────────────────────
@@ -151,31 +152,52 @@ function drawNext() {
   return getLogo(id);
 }
 
-function addCustom({ name, aliases, file, imageUrl, fileBuffer, fileExt }) {
-  const id = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-  let savedFile = file || '';
-  if (fileBuffer && fileExt) {
-    savedFile = id + fileExt;
-    fs.writeFileSync(path.join(DIRS.uploads, savedFile), fileBuffer);
-  }
-  const entry = {
-    id,
-    name: String(name).trim().slice(0, 60),
+function customEntryFromRecord(c) {
+  return {
+    id: c.id,
+    name: c.name,
     domain: '',
     cat: 'Personnalisé',
-    aliases: uniqueAliases([name, ...(aliases || [])]),
+    aliases: uniqueAliases([c.name, ...(Array.isArray(c.aliases) ? c.aliases : [])]),
     custom: true,
-    file: savedFile,
-    imageUrl: imageUrl || '',
+    file: c.file || '',
+    imageUrl: c.imageUrl || '',
     icon: null,
   };
+}
+
+/**
+ * Ajoute un logo personnalisé. `id` et `file` peuvent être pré-générés (flux
+ * Vercel : le fichier est d'abord stocké dans Redis, puis le daemon enregistre
+ * le logo). En local, `fileBuffer` + `fileExt` sont écrits dans data/uploads.
+ */
+function addCustom({ id: presetId, name, aliases, file, imageUrl, fileBuffer, fileExt }) {
+  const id = presetId || ('c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
+  let savedFile = file || '';
+  if (fileBuffer && fileExt) {
+    savedFile = savedFile || (id + fileExt);
+    try {
+      fs.mkdirSync(DIRS.uploads, { recursive: true });
+      fs.writeFileSync(path.join(DIRS.uploads, path.basename(savedFile)), fileBuffer);
+    } catch (err) {
+      console.warn('[logos] écriture upload impossible :', err.message);
+    }
+  }
+  const entry = customEntryFromRecord({
+    id, name, aliases, file: savedFile, imageUrl,
+  });
+  entry.name = String(name).trim().slice(0, 60);
+  entry.aliases = uniqueAliases([entry.name, ...(aliases || [])]);
   customMap.set(id, entry);
+  store.customLogos = store.customLogos.filter(c => c.id !== id);
   store.customLogos.push({
     id, name: entry.name, aliases: entry.aliases, file: entry.file, imageUrl: entry.imageUrl,
   });
   store.saveCustomLogos();
-  const pos = Math.floor(Math.random() * (bag.length + 1));
-  bag.splice(pos, 0, id);
+  if (!bag.includes(id)) {
+    const pos = Math.floor(Math.random() * (bag.length + 1));
+    bag.splice(pos, 0, id);
+  }
   return entry;
 }
 
@@ -185,12 +207,30 @@ function removeCustom(id) {
   customMap.delete(id);
   bag = bag.filter(x => x !== id);
   if (entry.file) {
-    try { fs.unlinkSync(path.join(DIRS.uploads, path.basename(entry.file))); } catch { /* ignore */ }
+    // blobstore gère le fichier local (data/uploads) comme le blob Redis
+    blobstore.removeBlob(entry.file).catch(() => {});
   }
   store.customLogos = store.customLogos.filter(c => c.id !== id);
   store.saveCustomLogos();
   clearCache(id);
   return true;
+}
+
+/** Remplace la liste des logos personnalisés (côté fonction Vercel, sans daemon). */
+function setCustomLogos(list) {
+  customMap.clear();
+  const arr = Array.isArray(list) ? list : [];
+  for (const c of arr) {
+    if (!c || !c.id || !c.name) continue;
+    customMap.set(c.id, customEntryFromRecord(c));
+  }
+  // retirer d'éventuels ids personnalisés supprimés, ajouter les nouveaux
+  const validIds = new Set([...builtinMap.keys(), ...customMap.keys()]);
+  const bagSet = new Set(bag);
+  bag = bag.filter(id => validIds.has(id));
+  for (const id of customMap.keys()) {
+    if (!bagSet.has(id) && id !== lastDrawnId) bag.push(id);
+  }
 }
 
 // ── Cache disque des images ─────────────────────────────────────────────────
@@ -365,11 +405,12 @@ async function resolveBuiltinImage(logo) {
 async function resolveCustomImage(logo) {
   if (logo.file) {
     try {
-      const filePath = path.join(DIRS.uploads, path.basename(logo.file));
-      const buf = fs.readFileSync(filePath);
-      const ct = extToImageType(logo.file);
-      return { buffer: buf, contentType: ct };
-    } catch { return placeholder(logo); }
+      const buf = await blobstore.getBlob(logo.file);
+      if (buf && buf.length) {
+        return { buffer: buf, contentType: extToImageType(logo.file) };
+      }
+    } catch { /* ignore */ }
+    return placeholder(logo);
   }
   if (logo.imageUrl) {
     const cached = readCache(logo.id, 7 * 24 * 3600 * 1000);
@@ -438,5 +479,5 @@ function stats() {
 
 module.exports = {
   builtin, allLogos, getLogo, publicLogo, drawNext, addCustom, removeCustom,
-  getImage, startPrewarm, stats, placeholderSvg,
+  setCustomLogos, getImage, startPrewarm, stats, placeholderSvg,
 };

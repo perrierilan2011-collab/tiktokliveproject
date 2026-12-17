@@ -7,8 +7,9 @@ ENV PORT=3000
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
+COPY cloud.js ./
 COPY server.js ./
-COPY lib ./lib
+COPY daemon/lib ./daemon/lib
 COPY public ./public
 
 # Les réglages, classements, sons et logos personnalisés vivent dans /app/data

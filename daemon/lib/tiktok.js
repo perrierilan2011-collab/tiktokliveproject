@@ -2,13 +2,7 @@
 
 const EventEmitter = require('events');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
-
-function sanitizeUsername(input) {
-  let s = String(input || '').trim();
-  if (!s) return '';
-  s = s.replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/\/.*$/, '').replace(/^@+/, '').trim();
-  return s.replace(/[^A-Za-z0-9._]/g, '');
-}
+const { sanitizeUsername } = require('./usernames');
 
 function pickAvatar(u) {
   const img = u.avatarThumb || u.avatarMedium || u.avatarLarge || u.avatarJpg;

@@ -52,6 +52,17 @@
   let giftQueue = [];
   let alertBusy = false;
   let ws = null;
+  // progression interpolée localement entre deux snapshots
+  let liveBlock = 1;
+  // déduplication des événements (alertes cadeaux / gagnant)
+  let eventsInitialized = false;
+  let lastEventSeq = 0;
+  // reconnexion discrète (les WebSockets Vercel sont coupés toutes les 300 s)
+  let reconnectDelay = 800;
+  let reconnectTimer = null;
+  let connWarnTimer = null;
+  let healthTimer = null;
+  let awaitingState = false;
 
   // ── Mise à l'échelle 1080x1920 ────────────────────────────────────────────
   function fitStage() {
@@ -96,7 +107,7 @@
       if (seq !== loadSeq) return;
       imgReady = true;
       loadingOverlay.classList.remove('show');
-      if (state) renderer.draw(state.block);
+      applyLiveProgress(true);
     } catch (err) {
       if (seq !== loadSeq) return;
       try {
@@ -105,7 +116,7 @@
         if (seq !== loadSeq) return;
         imgReady = true;
         loadingOverlay.classList.remove('show');
-        if (state) renderer.draw(state.block);
+        applyLiveProgress(true);
       } catch (err2) {
         if (seq !== loadSeq) return;
         loadingOverlay.classList.remove('show');
@@ -154,9 +165,6 @@
 
     pausedOverlay.classList.toggle('show', !!(cur && st.paused && st.phase === 'playing'));
 
-    if (imgReady && cur) renderer.draw(st.block);
-    $('scanlines').style.opacity = st.block > 1 ? '0.9' : '0.25';
-
     // bannière gagnant / réponse
     if (revealed && cur) {
       winnerBanner.classList.add('show');
@@ -175,12 +183,6 @@
       winnerBanner.classList.remove('show', 'manual');
     }
 
-    // progression
-    const pct = Math.round((st.progress || 0) * 100);
-    progressFill.style.width = pct + '%';
-    progressPct.textContent = pct + '%';
-    progressLabel.textContent = revealed ? 'TERMINÉ' : 'RÉVÉLATION';
-
     // sous-titre
     let sub;
     if (revealed) sub = st.nextAt ? 'Prépare-toi pour le prochain logo…' : 'En attente du prochain logo…';
@@ -198,13 +200,56 @@
     renderGuessBoard(st.guessBoard || []);
     if (s.showChat) renderChat(st.chat || []);
 
-    tickCountdown();
+    // événements récents (alertes cadeaux, gagnant) puis rendu de la progression
+    ingestEvents(st.events);
+    if (window.ServerCheck) window.ServerCheck.noteState();
+    applyLiveProgress(true);
   }
 
-  function tickCountdown() {
+  // ── Progression interpolée localement ─────────────────────────────────────
+  function computeProgress(now) {
+    if (!state || !state.current) return 0;
+    if (state.phase === 'revealed') return 1;
+    const c = state.clock;
+    if (!c) return Number(state.progress) || 0;
+    const dur = Math.max(1000, Number(c.roundDurationMs) || 75000);
+    const elapsed = (state.paused || c.paused) ? 0 : Math.max(0, now - (Number(c.anchorAt) || 0));
+    const p = (Number(c.progressBase) || 0) + elapsed / dur + (Number(c.boost) || 0);
+    return Math.max(0, Math.min(1, p));
+  }
+
+  function computeBlock(p) {
+    if (!state) return 1;
+    if (state.phase === 'revealed' || p >= 0.999) return 1;
+    const start = Math.max(8, Number(state.clock && state.clock.startPixel) || 40);
+    return Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
+  }
+
+  function applyLiveProgress(force) {
+    if (!state) return;
+    const now = Date.now() + serverOffset;
+    const p = computeProgress(now);
+    const b = computeBlock(p);
+    const pctText = Math.round(p * 100) + '%';
+    if (progressFill.style.width !== pctText) progressFill.style.width = pctText;
+    if (progressPct.textContent !== pctText) progressPct.textContent = pctText;
+    const label = state.phase === 'revealed' ? 'TERMINÉ' : 'RÉVÉLATION';
+    if (progressLabel.textContent !== label) progressLabel.textContent = label;
+    const scan = b > 1 ? '0.9' : '0.25';
+    const scanEl = $('scanlines');
+    if (scanEl.style.opacity !== scan) scanEl.style.opacity = scan;
+    if (force || b !== liveBlock) {
+      liveBlock = b;
+      if (imgReady && state.current) renderer.draw(b);
+    }
+    tickCountdown(p);
+  }
+
+  function tickCountdown(progress) {
     if (!state) return;
     const now = Date.now() + serverOffset;
     const st = state;
+    const p = progress == null ? computeProgress(now) : progress;
     let text;
     if (st.phase === 'revealed') {
       if (st.nextAt) {
@@ -215,7 +260,7 @@
       }
     } else if (st.paused) {
       text = '⏸ Jeu en pause';
-    } else if ((st.progress || 0) >= 0.999) {
+    } else if (p >= 0.999) {
       if (st.nextAt) {
         const left = Math.max(0, Math.ceil((st.nextAt - now) / 1000));
         text = `👀 Logo révélé ! Prochain dans ${left}s`;
@@ -230,7 +275,7 @@
     }
     if (progressHint.textContent !== text) progressHint.textContent = text;
   }
-  setInterval(tickCountdown, 250);
+  setInterval(() => applyLiveProgress(false), 200);
 
   function renderGiftBoard(board, stats) {
     $('giftTotal').textContent = stats.diamonds ? `${nf.format(stats.diamonds)} 💎` : '';
@@ -376,6 +421,47 @@
     }
   }
 
+  // ── Déduplication / ingestion des événements ──────────────────────────────
+  function eventSeqOf(evt) {
+    if (!evt) return 0;
+    const m = /^e(\d+)$/.exec(String(evt.id || ''));
+    return m ? Number(m[1]) : 0;
+  }
+
+  /** Traite les événements inclus dans un snapshot d'état (champ events[]). */
+  function ingestEvents(list) {
+    const evts = Array.isArray(list) ? list : [];
+    if (!eventsInitialized) {
+      // premier état reçu : on marque les événements déjà présents comme vus
+      // (on ne rejoue pas les alertes d'avant l'ouverture de la page)
+      eventsInitialized = true;
+      let maxSeq = lastEventSeq;
+      for (const e of evts) maxSeq = Math.max(maxSeq, eventSeqOf(e));
+      lastEventSeq = maxSeq;
+      return;
+    }
+    const fresh = evts
+      .filter(e => eventSeqOf(e) > lastEventSeq)
+      .sort((a, b) => eventSeqOf(a) - eventSeqOf(b));
+    for (const e of fresh) {
+      lastEventSeq = Math.max(lastEventSeq, eventSeqOf(e));
+      handleEvent(e);
+    }
+  }
+
+  /** Traite un événement reçu isolément (message WebSocket { type: 'event' }). */
+  function dispatchEvent(evt) {
+    if (!evt || !evt.type) return;
+    const seq = eventSeqOf(evt);
+    if (!eventsInitialized) {
+      eventsInitialized = true;
+      lastEventSeq = seq > 0 ? seq - 1 : 0;
+    }
+    if (seq > 0 && seq <= lastEventSeq) return;
+    if (seq > lastEventSeq) lastEventSeq = seq;
+    handleEvent(evt);
+  }
+
   // ── Confettis ─────────────────────────────────────────────────────────────
   const cvs = $('confetti');
   const cctx = cvs.getContext('2d');
@@ -447,30 +533,59 @@
   }
 
   // ── WebSocket ─────────────────────────────────────────────────────────────
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    const delay = reconnectDelay;
+    reconnectDelay = Math.min(Math.round(reconnectDelay * 1.5), 5000);
+    reconnectTimer = setTimeout(() => { reconnectTimer = null; connectWS(); }, delay);
+  }
+
+  function scheduleHealthCheck() {
+    if (healthTimer) return;
+    healthTimer = setTimeout(() => {
+      healthTimer = null;
+      if (awaitingState && window.ServerCheck) window.ServerCheck.verify();
+    }, 4500);
+  }
+
   function connectWS() {
     if (location.protocol === 'file:') return; // page ouverte sans serveur : la bannière d'aide s'affiche
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    awaitingState = true;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=overlay`); }
-    catch (err) { setTimeout(connectWS, 1500); return; }
+    catch (err) { ws = null; scheduleReconnect(); scheduleHealthCheck(); return; }
 
     ws.onopen = () => {
-      connBadge.hidden = true;
-      if (window.ServerCheck) window.ServerCheck.hideBanner();
+      reconnectDelay = 800;
     };
     ws.onmessage = (msg) => {
       let data;
       try { data = JSON.parse(msg.data); } catch { return; }
       if (data.type === 'state') {
+        awaitingState = false;
+        if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
+        if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
         connBadge.hidden = true;
         applyState(data);
       } else if (data.type === 'event') {
-        handleEvent(data.event);
+        dispatchEvent(data.event);
       }
     };
     ws.onclose = () => {
-      connBadge.hidden = false;
-      connBadge.textContent = 'Reconnexion à l\'overlay…';
-      setTimeout(connectWS, 1500);
+      ws = null;
+      // Coupure normale sur Vercel (300 s max par connexion) : reconnexion discrète,
+      // le badge n'apparaît que si aucun état n'arrive après 2,5 s.
+      if (!connWarnTimer) {
+        connWarnTimer = setTimeout(() => {
+          connWarnTimer = null;
+          if (!awaitingState) return;
+          connBadge.hidden = false;
+          connBadge.textContent = 'Reconnexion à l\'overlay…';
+        }, 2500);
+      }
+      scheduleReconnect();
+      scheduleHealthCheck();
     };
     ws.onerror = () => { try { ws.close(); } catch { /* ignore */ } };
   }
@@ -482,12 +597,8 @@
     }
   }, 25000);
 
-  // Page ouverte sans le serveur Node (Live Server, aperçu statique, file://) : on prévient l'utilisateur.
-  if (window.ServerCheck) {
-    window.ServerCheck.check().then(info => {
-      if (!info.ok && !state) window.ServerCheck.showBanner();
-    });
-  }
+  // Vérifie le serveur / Redis / daemon au chargement (bannière d'aide si besoin).
+  if (window.ServerCheck) window.ServerCheck.verify();
 
   connectWS();
 })();

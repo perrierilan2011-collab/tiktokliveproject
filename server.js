@@ -7,93 +7,90 @@ const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { store, DIRS, sanitizeSettings } = require('./lib/store');
-const logos = require('./lib/logos');
-const { Game } = require('./lib/game');
-const sounds = require('./lib/sounds');
-const { TikTokManager, sanitizeUsername } = require('./lib/tiktok');
+const { store, DIRS, sanitizeSettings } = require('./daemon/lib/store');
+const blobstore = require('./daemon/lib/blobstore');
+const logos = require('./daemon/lib/logos');
+const sounds = require('./daemon/lib/sounds');
+const { sanitizeUsername } = require('./daemon/lib/usernames');
+const { EventLog } = require('./daemon/lib/event-log');
+const { buildState, refreshStateForSend } = require('./daemon/lib/state');
+const { Game } = require('./daemon/lib/game');
+
+// Deux modes :
+//  - local  : un seul processus Node (Express + WebSocket + moteur en mémoire + accès TikTok direct)
+//  - vercel : fonction serverless stateless (Express + WebSocket) qui lit/écrit dans Redis
+//             et dialogue avec le daemon « engine » (moteur + connexion TikTok).
+const APP_MODE = String(process.env.APP_MODE || '').toLowerCase();
+const IS_VERCEL = APP_MODE === 'vercel'
+  ? true
+  : APP_MODE === 'local'
+    ? false
+    : !!(process.env.VERCEL || process.env.VERCEL_ENV);
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// En Vercel, le corps des requêtes est limité à 4,5 Mo par la plateforme.
+const MAX_UPLOAD_BYTES = (IS_VERCEL ? 4 : 8) * 1024 * 1024;
+const MAX_UPLOAD_MB = IS_VERCEL ? 4 : 8;
+
+const cloud = IS_VERCEL ? require('./cloud') : null;
 
 const app = express();
 const server = http.createServer(app);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 
-// ── Uploads (mémoire, 8 Mo max) ─────────────────────────────────────────────
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+// ── Uploads (mémoire, 8 Mo max en local / 4 Mo max sur Vercel) ─────────────
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
-// ── Moteur de jeu + TikTok ──────────────────────────────────────────────────
-const game = new Game({ logos, store });
-const tiktok = new TikTokManager();
+// ── Moteur de jeu + TikTok (mode local uniquement ; sur Vercel c'est le daemon) ──
+let game = null;
+let tiktok = null;
+let eventLog = null;
+if (!IS_VERCEL) {
+  const { TikTokManager } = require('./daemon/lib/tiktok');
+  game = new Game({ logos, store });
+  tiktok = new TikTokManager();
+  eventLog = new EventLog({ maxAgeMs: 30000, maxItems: 40 });
+}
 
 const wss = new WebSocketServer({ server, path: '/ws' });
 
-function buildState(role) {
-  const settings = store.settings;
-  const state = {
-    role,
-    ...game.getGameState(role),
-    settings: {
-      roundDuration: settings.roundDuration,
-      nextDelay: settings.nextDelay,
-      autoNext: settings.autoNext,
-      boostPerDiamond: settings.boostPerDiamond,
-      startPixel: settings.startPixel,
-      showChat: settings.showChat,
-      showGiftBoard: settings.showGiftBoard,
-      showGuessBoard: settings.showGuessBoard,
-      background: settings.background,
-      masterVolume: settings.masterVolume,
-      username: settings.username,
-      tiktokAutoReconnect: settings.tiktok.autoReconnect,
-    },
-    sounds: sounds.buildResolvedSounds(settings),
-    tiktok: tiktok.snapshot(),
-    logoStats: logos.stats(),
-  };
-  if (role === 'control') {
-    state.soundConfig = settings.sounds;
-    state.tiktokAdvanced = {
-      apiKey: settings.tiktok.apiKey,
-      sessionId: settings.tiktok.sessionId,
-      ttTargetIdc: settings.tiktok.ttTargetIdc,
-    };
-    state.customLogos = store.customLogos;
-    state.tierRanges = sounds.TIER_RANGES;
-  }
-  return state;
+function localBuildState(role) {
+  return buildState({ role, game, store, tiktok, logos, events: eventLog.recent() });
 }
 
+// ── Diffusion WebSocket — mode local ────────────────────────────────────────
 let broadcastQueued = false;
 function scheduleBroadcast() {
-  if (broadcastQueued) return;
+  if (IS_VERCEL || broadcastQueued) return;
   broadcastQueued = true;
   setImmediate(() => {
     broadcastQueued = false;
-    broadcastState();
+    broadcastStateLocal();
   });
 }
 
-function broadcastState() {
-  if (!wss.clients.size) return;
+function broadcastStateLocal() {
+  if (IS_VERCEL || !wss.clients.size) return;
   let pub = null;
   let ctrl = null;
   for (const ws of wss.clients) {
     if (ws.readyState !== 1) continue;
     if (ws.role === 'control') {
-      if (!ctrl) ctrl = JSON.stringify({ type: 'state', ...buildState('control') });
+      if (!ctrl) ctrl = JSON.stringify({ type: 'state', ...localBuildState('control') });
       ws.send(ctrl);
     } else {
-      if (!pub) pub = JSON.stringify({ type: 'state', ...buildState('overlay') });
+      if (!pub) pub = JSON.stringify({ type: 'state', ...localBuildState('overlay') });
       ws.send(pub);
     }
   }
 }
 
-function broadcastEvent(event) {
-  const payload = JSON.stringify({ type: 'event', event: { ...event, serverNow: Date.now() } });
+function broadcastEventLocal(event) {
+  if (IS_VERCEL) return;
+  const payload = JSON.stringify({ type: 'event', event });
   for (const ws of wss.clients) {
     if (ws.readyState === 1) {
       try { ws.send(payload); } catch { /* ignore */ }
@@ -101,9 +98,57 @@ function broadcastEvent(event) {
   }
 }
 
-function sendStateTo(ws) {
+function sendLocalStateTo(ws) {
   if (ws.readyState !== 1) return;
-  try { ws.send(JSON.stringify({ type: 'state', ...buildState(ws.role) })); } catch { /* ignore */ }
+  try { ws.send(JSON.stringify({ type: 'state', ...localBuildState(ws.role) })); } catch { /* ignore */ }
+}
+
+// ── Diffusion WebSocket — mode Vercel (état via Redis) ──────────────────────
+function cloudSendState(ws, payload) {
+  if (!ws || ws.readyState !== 1 || !payload) return;
+  const role = ws.role === 'control' ? 'control' : 'overlay';
+  const part = role === 'control' ? payload.control : payload.overlay;
+  if (!part) return;
+  try {
+    ws.send(JSON.stringify({ type: 'state', ...refreshStateForSend(part, Date.now()) }));
+  } catch { /* ignore */ }
+}
+
+async function cloudSendInitial(ws) {
+  // Au démarrage du daemon, la clé d'état peut manquer pendant quelques
+  // centaines de ms : on retente brièvement pour ne pas laisser l'overlay vide.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const payload = await cloud.readSnapshot();
+      if (payload) { cloudSendState(ws, payload); return; }
+    } catch (err) {
+      if (attempt === 3) console.warn('[ws] état initial indisponible :', (err && err.message) || err);
+    }
+    if (ws.readyState !== 1) return;
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+
+let cloudSubStarted = false;
+function ensureCloudSubscription() {
+  if (!IS_VERCEL || cloudSubStarted) return;
+  const sub = cloud.subscribeLive({
+    onPayload: payload => {
+      for (const ws of wss.clients) {
+        if (ws.readyState === 1) cloudSendState(ws, payload);
+      }
+    },
+    onSubscribed: () => {
+      // après (re)connexion du subscriber Redis : resynchronise les clients ouverts
+      if (!wss.clients.size) return;
+      cloud.readSnapshot().then(payload => {
+        for (const ws of wss.clients) {
+          if (ws.readyState === 1) cloudSendState(ws, payload);
+        }
+      }).catch(() => { /* ignore */ });
+    },
+  });
+  cloudSubStarted = !!sub;
 }
 
 wss.on('connection', (ws, req) => {
@@ -122,7 +167,12 @@ wss.on('connection', (ws, req) => {
     } catch { /* ignore */ }
   });
   ws.on('error', () => { /* ignore */ });
-  sendStateTo(ws);
+  if (IS_VERCEL) {
+    ensureCloudSubscription();
+    if (cloud.isConfigured()) cloudSendInitial(ws);
+  } else {
+    sendLocalStateTo(ws);
+  }
 });
 
 setInterval(() => {
@@ -131,28 +181,34 @@ setInterval(() => {
     ws.isAlive = false;
     try { ws.ping(); } catch { /* ignore */ }
   }
-}, 30000);
+}, 30000).unref?.();
 
-// ── Boucle de jeu ───────────────────────────────────────────────────────────
-setInterval(() => {
-  try { game.tick(); } catch (err) { console.error('[game] tick:', err); }
-}, 250);
+// ── Boucle de jeu (mode local uniquement) ───────────────────────────────────
+if (!IS_VERCEL) {
+  setInterval(() => {
+    try { game.tick(); } catch (err) { console.error('[game] tick:', err); }
+  }, 250);
 
-setInterval(() => {
-  if (wss.clients.size) broadcastState();
-}, 400);
+  setInterval(() => {
+    if (wss.clients.size) broadcastStateLocal();
+  }, 400);
 
-game.on('change', scheduleBroadcast);
-game.on('event', event => broadcastEvent(event));
+  game.on('change', scheduleBroadcast);
+  game.on('event', event => {
+    const entry = eventLog.push(event);
+    broadcastEventLocal(entry);
+    scheduleBroadcast();
+  });
 
-// ── Événements TikTok → jeu ─────────────────────────────────────────────────
-tiktok.on('status', () => scheduleBroadcast());
-tiktok.on('chat', ({ user, comment }) => game.handleChat({ user, comment, source: 'tiktok' }));
-tiktok.on('gift', gift => game.handleGift(gift));
-tiktok.on('like', count => game.handleLike(count));
-tiktok.on('viewers', n => game.setViewers(n));
+  // ── Événements TikTok → jeu ───────────────────────────────────────────────
+  tiktok.on('status', () => scheduleBroadcast());
+  tiktok.on('chat', ({ user, comment }) => game.handleChat({ user, comment, source: 'tiktok' }));
+  tiktok.on('gift', gift => game.handleGift(gift));
+  tiktok.on('like', count => game.handleLike(count));
+  tiktok.on('viewers', n => game.setViewers(n));
+}
 
-// ── Réglages ────────────────────────────────────────────────────────────────
+// ── Réglages (mode local) ───────────────────────────────────────────────────
 function persistSettings() {
   store.saveSettings();
   game.settings = store.settings;
@@ -180,8 +236,22 @@ function updateSettings(patch = {}) {
   return store.settings;
 }
 
+function publicSettings(settings) {
+  return {
+    roundDuration: settings.roundDuration, nextDelay: settings.nextDelay, autoNext: settings.autoNext,
+    boostPerDiamond: settings.boostPerDiamond, startPixel: settings.startPixel,
+    showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
+    background: settings.background, masterVolume: settings.masterVolume,
+  };
+}
+
 // ── Aides sons ──────────────────────────────────────────────────────────────
-function getSoundTarget(target) {
+function isValidSoundTarget(target) {
+  const t = String(target || '');
+  return t === 'win' || /^tier[0-3]$/.test(t);
+}
+
+function getSoundTargetLocal(target) {
   const t = String(target || '');
   if (t === 'win') return store.settings.sounds.win;
   const m = /^tier([0-3])$/.exec(t);
@@ -191,7 +261,7 @@ function getSoundTarget(target) {
 
 function removeSoundFile(filename) {
   if (!filename) return;
-  try { fs.unlinkSync(path.join(DIRS.sounds, path.basename(filename))); } catch { /* ignore */ }
+  blobstore.removeBlob(path.basename(String(filename))).catch(() => {});
 }
 
 const AUDIO_EXT_BY_MIME = {
@@ -201,23 +271,68 @@ const AUDIO_EXT_BY_MIME = {
 };
 const ALLOWED_AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.webm']);
 const ALLOWED_IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const IMAGE_EXT_BY_MIME = {
+  'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp',
+  'image/gif': '.gif', 'image/svg+xml': '.svg',
+};
+const SOUND_MIME_BY_EXT = {
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm',
+};
 
 function extOf(filename) {
   return path.extname(String(filename || '')).toLowerCase();
 }
 
+// ── Aides routes ────────────────────────────────────────────────────────────
+function asyncRoute(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(err => {
+      if (IS_VERCEL && cloud && err instanceof cloud.CloudError) {
+        return res.status(err.status || 503).json({ error: err.message });
+      }
+      next(err);
+    });
+  };
+}
+
+/** Envoie une commande au daemon et transforme une réponse en erreur HTTP si besoin. */
+async function daemonCommand(cmd, args, opts) {
+  return cloud.sendCommand(cmd, args, opts);
+}
+
 // ── API ─────────────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => res.json({ ok: true, time: Date.now() }));
+app.get('/api/health', asyncRoute(async (req, res) => {
+  if (!IS_VERCEL) return res.json({ ok: true, time: Date.now(), mode: 'local' });
+  const health = await cloud.getHealth();
+  res.json(health);
+}));
 
-app.get('/api/state', (req, res) => {
+app.get('/api/state', asyncRoute(async (req, res) => {
   const role = req.query.role === 'control' ? 'control' : 'overlay';
-  res.json(buildState(role));
-});
+  if (!IS_VERCEL) return res.json(localBuildState(role));
+  const state = await cloud.readStateFor(role);
+  if (!state) {
+    return res.status(503).json({ error: "Le moteur du jeu n'a pas encore publié d'état. Vérifie que le daemon « engine » est en ligne." });
+  }
+  res.json(state);
+}));
 
-app.post('/api/connect', async (req, res) => {
+app.post('/api/connect', asyncRoute(async (req, res) => {
   const body = req.body || {};
   const name = sanitizeUsername(body.username);
   if (!name) return res.status(400).json({ error: 'Entre ton pseudo TikTok (sans le @).' });
+  if (IS_VERCEL) {
+    const args = { username: name };
+    for (const k of ['apiKey', 'sessionId', 'ttTargetIdc', 'autoReconnect']) {
+      if (body[k] !== undefined) args[k] = body[k];
+    }
+    const reply = await daemonCommand('connect', args, { timeoutMs: 35000 });
+    if (reply.ok === false) {
+      return res.status(400).json({ error: reply.error || 'Connexion impossible', status: reply.status || null });
+    }
+    return res.json({ ok: true, status: reply.status });
+  }
   const patch = { username: name, tiktok: {} };
   if (body.apiKey !== undefined) patch.tiktok.apiKey = body.apiKey;
   if (body.sessionId !== undefined) patch.tiktok.sessionId = body.sessionId;
@@ -236,62 +351,103 @@ app.post('/api/connect', async (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message || 'Connexion impossible', status: tiktok.snapshot() });
   }
-});
+}));
 
-app.post('/api/disconnect', async (req, res) => {
+app.post('/api/disconnect', asyncRoute(async (req, res) => {
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('disconnect', {}, { timeoutMs: 8000 });
+    return res.json({ ok: true, status: reply.status || null });
+  }
   try { await tiktok.disconnect(); } catch { /* ignore */ }
   res.json({ ok: true, status: tiktok.snapshot() });
-});
+}));
 
-app.post('/api/game/next', (req, res) => {
+app.post('/api/game/next', asyncRoute(async (req, res) => {
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('next');
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Action impossible' });
+    return res.json(reply);
+  }
   const logo = game.nextRound();
   res.json({ ok: true, round: game.round, logo: logo ? { id: logo.id, name: logo.name } : null });
-});
+}));
 
-app.post('/api/game/reveal', (req, res) => {
+app.post('/api/game/reveal', asyncRoute(async (req, res) => {
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('reveal');
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Action impossible' });
+    return res.json({ ok: reply.ok, answer: reply.answer });
+  }
   const ok = game.revealManual();
   res.json({ ok, answer: game.current ? game.current.name : null });
-});
+}));
 
-app.post('/api/game/pause', (req, res) => {
-  const paused = game.setPaused(req.body && req.body.paused !== undefined ? req.body.paused : undefined);
+app.post('/api/game/pause', asyncRoute(async (req, res) => {
+  const pausedArg = req.body && req.body.paused !== undefined ? req.body.paused : undefined;
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('pause', { paused: pausedArg });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Action impossible' });
+    return res.json({ ok: true, paused: reply.paused });
+  }
+  const paused = game.setPaused(pausedArg);
   res.json({ ok: true, paused });
-});
+}));
 
-app.post('/api/settings', (req, res) => {
-  const settings = updateSettings(req.body || {});
-  res.json({ ok: true, settings: {
-    roundDuration: settings.roundDuration, nextDelay: settings.nextDelay, autoNext: settings.autoNext,
-    boostPerDiamond: settings.boostPerDiamond, startPixel: settings.startPixel,
-    showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
-    background: settings.background, masterVolume: settings.masterVolume,
-  } });
-});
+app.post('/api/settings', asyncRoute(async (req, res) => {
+  const patch = req.body || {};
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('settings', { patch });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Réglages invalides' });
+    return res.json({ ok: true, settings: reply.settings });
+  }
+  const settings = updateSettings(patch);
+  res.json({ ok: true, settings: publicSettings(settings) });
+}));
 
-app.post('/api/leaderboards/reset', (req, res) => {
+app.post('/api/leaderboards/reset', asyncRoute(async (req, res) => {
   const which = (req.body && req.body.which) || 'all';
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('leaderboardsReset', { which });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Action impossible' });
+    return res.json({ ok: true });
+  }
   game.resetLeaderboard(which);
   res.json({ ok: true });
-});
+}));
 
-app.post('/api/simulate/guess', (req, res) => {
+app.post('/api/simulate/guess', asyncRoute(async (req, res) => {
   const { username, message } = req.body || {};
   if (!message) return res.status(400).json({ error: 'Message vide' });
   const name = String(username || 'Testeur').trim().slice(0, 30) || 'Testeur';
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('simulateGuess', { username: name, message: String(message) });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Message refusé' });
+    return res.json(reply);
+  }
   const result = game.handleChat({
     user: { uniqueId: name, nickname: name, avatar: '', userId: 'sim-' + name.toLowerCase() },
     comment: String(message),
     source: 'sim',
   });
   res.json({ ok: true, ...result });
-});
+}));
 
-app.post('/api/simulate/gift', (req, res) => {
+app.post('/api/simulate/gift', asyncRoute(async (req, res) => {
   const body = req.body || {};
   const name = String(body.username || 'Testeur').trim().slice(0, 30) || 'Testeur';
   const giftName = String(body.giftName || 'Rose').trim().slice(0, 40) || 'Rose';
   const diamonds = Number(body.diamonds);
   const count = Number(body.count) || 1;
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('simulateGift', {
+      username: name,
+      giftName,
+      diamonds: Number.isFinite(diamonds) ? Math.max(0, diamonds) : 1,
+      count: Math.max(1, Math.min(9999, count)),
+    });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Cadeau refusé' });
+    return res.json(reply);
+  }
   const result = game.handleGift({
     user: { uniqueId: name, nickname: name, avatar: '', userId: 'sim-' + name.toLowerCase() },
     giftName,
@@ -299,43 +455,94 @@ app.post('/api/simulate/gift', (req, res) => {
     count: Math.max(1, Math.min(9999, count)),
   });
   res.json({ ok: true, ...result });
-});
+}));
 
 // ── Logos ───────────────────────────────────────────────────────────────────
-app.get('/api/logos', (req, res) => {
+app.get('/api/logos', asyncRoute(async (req, res) => {
+  if (IS_VERCEL) {
+    const custom = await cloud.getCustomLogos({ force: true });
+    const stats = logos.stats();
+    return res.json({ builtinCount: stats.builtinCount, customCount: custom.length, simpleIconCount: stats.simpleIconCount, custom });
+  }
   res.json({ ...logos.stats(), custom: store.customLogos });
-});
+}));
 
-app.post('/api/logos/custom', upload.single('image'), (req, res) => {
+app.post('/api/logos/custom', upload.single('image'), asyncRoute(async (req, res) => {
   const body = req.body || {};
   const name = String(body.name || '').trim();
   if (name.length < 2) return res.status(400).json({ error: 'Le nom du logo doit faire au moins 2 caractères.' });
   const aliases = String(body.aliases || '').split(/[,;\n]/).map(s => s.trim()).filter(Boolean).slice(0, 20);
-  let imageUrl = String(body.imageUrl || '').trim();
+  const imageUrl = String(body.imageUrl || '').trim();
   const file = req.file;
   if (imageUrl && !/^https?:\/\//i.test(imageUrl)) return res.status(400).json({ error: "L'URL de l'image doit commencer par http(s)://" });
+  let imgExt = '';
   if (file) {
-    const ext = extOf(file.originalname) || AUDIO_EXT_BY_MIME[file.mimetype] || '';
-    if (!ALLOWED_IMAGE_EXT.has(ext)) return res.status(400).json({ error: 'Format image accepté : png, jpg, webp, gif, svg.' });
-    if (!String(file.mimetype || '').startsWith('image/') && ext !== '.svg') return res.status(400).json({ error: 'Fichier image invalide.' });
-    const entry = logos.addCustom({ name, aliases, imageUrl: '', fileBuffer: file.buffer, fileExt: ext });
+    imgExt = extOf(file.originalname) || IMAGE_EXT_BY_MIME[file.mimetype] || '';
+    if (!ALLOWED_IMAGE_EXT.has(imgExt)) return res.status(400).json({ error: 'Format image accepté : png, jpg, webp, gif, svg.' });
+    if (!String(file.mimetype || '').startsWith('image/') && imgExt !== '.svg') return res.status(400).json({ error: 'Fichier image invalide.' });
+  }
+  if (!file && !imageUrl) return res.status(400).json({ error: 'Ajoute une image (fichier ou URL).' });
+
+  if (IS_VERCEL) {
+    await cloud.requireEngine();
+    const id = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    const filename = file ? id + imgExt : '';
+    if (file) await cloud.blobPut(filename, file.buffer);
+    let reply;
+    try {
+      reply = await daemonCommand('addCustomLogo', {
+        id, name, aliases, imageUrl: file ? '' : imageUrl, file: filename,
+      });
+    } catch (err) {
+      if (filename) await cloud.blobRemove(filename).catch(() => {});
+      throw err;
+    }
+    if (reply.ok === false) {
+      if (filename) await cloud.blobRemove(filename).catch(() => {});
+      return res.status(400).json({ error: reply.error || "Ajout du logo impossible" });
+    }
+    await cloud.getCustomLogos({ force: true }).catch(() => {});
+    return res.json({ ok: true, logo: reply.logo });
+  }
+
+  if (file) {
+    const entry = logos.addCustom({ name, aliases, imageUrl: '', fileBuffer: file.buffer, fileExt: imgExt });
+    scheduleBroadcast();
     return res.json({ ok: true, logo: { id: entry.id, name: entry.name, aliases: entry.aliases, custom: true } });
   }
-  if (!imageUrl) return res.status(400).json({ error: 'Ajoute une image (fichier ou URL).' });
   const entry = logos.addCustom({ name, aliases, imageUrl });
+  scheduleBroadcast();
   res.json({ ok: true, logo: { id: entry.id, name: entry.name, aliases: entry.aliases, custom: true } });
-});
+}));
 
-app.delete('/api/logos/custom/:id', (req, res) => {
-  const ok = logos.removeCustom(String(req.params.id || ''));
+app.delete('/api/logos/custom/:id', asyncRoute(async (req, res) => {
+  const id = String(req.params.id || '');
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('removeCustomLogo', { id });
+    if (reply.ok === false) {
+      return res.status(404).json({ error: reply.error || 'Logo introuvable (seuls les logos personnalisés peuvent être supprimés).' });
+    }
+    await cloud.getCustomLogos({ force: true }).catch(() => {});
+    return res.json({ ok: true });
+  }
+  const ok = logos.removeCustom(id);
   if (!ok) return res.status(404).json({ error: 'Logo introuvable (seuls les logos personnalisés peuvent être supprimés).' });
   scheduleBroadcast();
   res.json({ ok: true });
-});
+}));
 
-app.get('/api/logo-image/:id', async (req, res) => {
+app.get('/api/logo-image/:id', asyncRoute(async (req, res) => {
+  const id = String(req.params.id || '');
   try {
-    const img = await logos.getImage(String(req.params.id || ''));
+    if (IS_VERCEL && /^c-/.test(id)) {
+      // synchronise les logos perso depuis Redis (et branche les blobs) avant de résoudre l'image
+      await cloud.getCustomLogos().catch(() => {});
+    }
+    let img = await logos.getImage(id);
+    if (IS_VERCEL && !img && /^c-/.test(id)) {
+      await cloud.getCustomLogos({ force: true }).catch(() => {});
+      img = await logos.getImage(id);
+    }
     if (!img) return res.status(404).json({ error: 'Logo introuvable' });
     res.set('Content-Type', img.contentType);
     res.set('Cache-Control', 'public, max-age=86400');
@@ -343,54 +550,96 @@ app.get('/api/logo-image/:id', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message || 'Erreur image' });
   }
-});
+}));
 
 // ── Sons ────────────────────────────────────────────────────────────────────
-app.post('/api/sounds/upload', upload.single('audio'), (req, res) => {
-  const target = getSoundTarget(req.body && req.body.target);
-  if (!target) return res.status(400).json({ error: 'Cible audio invalide' });
+app.post('/api/sounds/upload', upload.single('audio'), asyncRoute(async (req, res) => {
+  const targetName = String((req.body && req.body.target) || '');
+  if (!isValidSoundTarget(targetName)) return res.status(400).json({ error: 'Cible audio invalide' });
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'Aucun fichier audio reçu' });
   let ext = extOf(file.originalname);
   if (!ALLOWED_AUDIO_EXT.has(ext)) ext = AUDIO_EXT_BY_MIME[file.mimetype] || '';
   if (!ext) return res.status(400).json({ error: 'Format audio accepté : mp3, wav, ogg, m4a, aac, flac.' });
   const filename = 'snd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7) + ext;
-  fs.writeFileSync(path.join(DIRS.sounds, filename), file.buffer);
+
+  if (IS_VERCEL) {
+    await cloud.requireEngine();
+    await cloud.blobPut(filename, file.buffer);
+    let reply;
+    try {
+      reply = await daemonCommand('setSoundFile', { target: targetName, file: filename });
+    } catch (err) {
+      await cloud.blobRemove(filename).catch(() => {});
+      throw err;
+    }
+    if (reply.ok === false) {
+      await cloud.blobRemove(filename).catch(() => {});
+      return res.status(400).json({ error: reply.error || 'Cible audio invalide' });
+    }
+    if (reply.oldFile) blobstore.evict(reply.oldFile);
+    return res.json({ ok: true, target: targetName, file: filename });
+  }
+
+  const target = getSoundTargetLocal(targetName);
+  if (!target) return res.status(400).json({ error: 'Cible audio invalide' });
+  try {
+    fs.mkdirSync(DIRS.sounds, { recursive: true });
+    fs.writeFileSync(path.join(DIRS.sounds, filename), file.buffer);
+  } catch (err) {
+    return res.status(500).json({ error: "Écriture du fichier audio impossible : " + err.message });
+  }
   removeSoundFile(target.file);
   target.file = filename;
   target.url = '';
   persistSettings();
-  res.json({ ok: true, target: req.body.target, file: filename });
-});
+  res.json({ ok: true, target: targetName, file: filename });
+}));
 
-app.post('/api/sounds/url', async (req, res) => {
+app.post('/api/sounds/url', asyncRoute(async (req, res) => {
   const body = req.body || {};
-  const target = getSoundTarget(body.target);
-  if (!target) return res.status(400).json({ error: 'Cible audio invalide' });
+  const targetName = String(body.target || '');
+  if (!isValidSoundTarget(targetName)) return res.status(400).json({ error: 'Cible audio invalide' });
   const raw = String(body.url || '').trim();
   if (!raw) return res.status(400).json({ error: 'Colle un lien MyInstant ou un lien .mp3' });
+  let resolved;
   try {
-    const resolved = await sounds.resolveSoundUrl(raw);
-    removeSoundFile(target.file);
-    target.file = '';
-    target.url = resolved;
-    persistSettings();
-    res.json({ ok: true, target: body.target, url: resolved });
+    resolved = await sounds.resolveSoundUrl(raw);
   } catch (err) {
-    res.status(400).json({ error: err.message || 'Lien audio invalide' });
+    return res.status(400).json({ error: err.message || 'Lien audio invalide' });
   }
-});
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('setSoundUrl', { target: targetName, url: resolved });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Cible audio invalide' });
+    if (reply.oldFile) blobstore.evict(reply.oldFile);
+    return res.json({ ok: true, target: targetName, url: resolved });
+  }
+  const target = getSoundTargetLocal(targetName);
+  if (!target) return res.status(400).json({ error: 'Cible audio invalide' });
+  removeSoundFile(target.file);
+  target.file = '';
+  target.url = resolved;
+  persistSettings();
+  res.json({ ok: true, target: targetName, url: resolved });
+}));
 
-app.post('/api/sounds/reset', (req, res) => {
-  const body = req.body || {};
-  const target = getSoundTarget(body.target);
+app.post('/api/sounds/reset', asyncRoute(async (req, res) => {
+  const targetName = String((req.body && req.body.target) || '');
+  if (!isValidSoundTarget(targetName)) return res.status(400).json({ error: 'Cible audio invalide' });
+  if (IS_VERCEL) {
+    const reply = await daemonCommand('resetSound', { target: targetName });
+    if (reply.ok === false) return res.status(400).json({ error: reply.error || 'Cible audio invalide' });
+    if (reply.oldFile) blobstore.evict(reply.oldFile);
+    return res.json({ ok: true });
+  }
+  const target = getSoundTargetLocal(targetName);
   if (!target) return res.status(400).json({ error: 'Cible audio invalide' });
   removeSoundFile(target.file);
   target.file = '';
   target.url = '';
   persistSettings();
   res.json({ ok: true });
-});
+}));
 
 app.get('/api/resolve-sound', async (req, res) => {
   try {
@@ -413,7 +662,21 @@ app.get('/api/sound-proxy', async (req, res) => {
   }
 });
 
-app.use('/sounds', express.static(DIRS.sounds, { maxAge: '7d', fallthrough: true }));
+// Fichiers audio importés : disque en local, blob Redis sur Vercel.
+app.get('/sounds/:file', asyncRoute(async (req, res) => {
+  const rawName = String(req.params.file || '');
+  const name = path.basename(rawName);
+  const ext = extOf(name);
+  if (!name || name !== rawName || !SOUND_MIME_BY_EXT[ext]) {
+    return res.status(404).json({ error: 'Son introuvable' });
+  }
+  const buf = IS_VERCEL ? await cloud.blobGet(name) : await blobstore.getBlob(name);
+  if (!buf || !buf.length) return res.status(404).json({ error: 'Son introuvable' });
+  res.set('Content-Type', SOUND_MIME_BY_EXT[ext]);
+  res.set('Content-Length', String(buf.length));
+  res.set('Cache-Control', 'public, max-age=604800');
+  res.send(buf);
+}));
 
 // ── Pages & statiques ───────────────────────────────────────────────────────
 // Redirections pratiques (noms d'URL courants)
@@ -476,7 +739,11 @@ app.use((req, res) => {
 // Gestion des erreurs (upload, JSON, etc.)
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Fichier trop volumineux (8 Mo maximum).' : 'Erreur upload : ' + err.message });
+    return res.status(400).json({
+      error: err.code === 'LIMIT_FILE_SIZE'
+        ? `Fichier trop volumineux (${MAX_UPLOAD_MB} Mo maximum${IS_VERCEL ? ' sur Vercel' : ''}).`
+        : 'Erreur upload : ' + err.message,
+    });
   }
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Requête trop volumineuse.' });
   console.error('[server] erreur:', err);
@@ -495,6 +762,10 @@ server.on('error', err => {
 });
 
 server.listen(PORT, () => {
+  if (IS_VERCEL) {
+    console.log('🎯 Devine le Logo LIVE — fonction Vercel prête (état via Redis + daemon engine)');
+    return;
+  }
   console.log(`\n🎯 Devine le Logo LIVE — serveur prêt`);
   console.log(`   Site / Studio : http://localhost:${PORT}/control`);
   console.log(`   Overlay LIVE  : http://localhost:${PORT}/overlay`);
@@ -502,6 +773,10 @@ server.listen(PORT, () => {
   try { game.nextRound(); } catch (err) { console.error('[game] démarrage:', err); }
   logos.startPrewarm();
 });
+
+// Vercel détecte l'application Express et l'export par défaut (http.Server, pour
+// les WebSockets). En local, `node server.js` écoute simplement sur PORT.
+module.exports = server;
 
 process.on('unhandledRejection', err => { console.warn('[unhandledRejection]', (err && err.message) || err); });
 process.on('uncaughtException', err => { console.error('[uncaughtException]', err); });

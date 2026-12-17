@@ -1,10 +1,20 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { clamp, safeJsonParse } = require('./util');
+const { KEYS } = require('./redis-keys');
+const blobstore = require('./blobstore');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+// Sur Vercel, le dossier du projet est en lecture seule : on utilise /tmp pour
+// les fichiers temporaires (cache logos, réglages locaux). La persistance réelle
+// sur Vercel passe par Redis (dtl:settings, dtl:custom-logos, dtl:leaderboards).
+const IS_SERVERLESS = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_REGION);
+// En local, le dossier data/ est à la racine du projet (daemon/lib/ → ../..).
+const DATA_DIR = process.env.DATA_DIR || (IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'dtl-data')
+  : path.join(__dirname, '..', '..', 'data'));
 const DIRS = {
   data: DATA_DIR,
   sounds: path.join(DATA_DIR, 'sounds'),
@@ -16,6 +26,8 @@ const DIRS = {
 for (const dir of Object.values(DIRS)) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
 }
+
+blobstore.configure({ uploads: DIRS.uploads, sounds: DIRS.sounds });
 
 const FILES = {
   settings: path.join(DATA_DIR, 'settings.json'),
@@ -112,6 +124,8 @@ function sanitizeSettings(input) {
 
 class Store {
   constructor() {
+    this.redis = null;
+    this._persistChain = Promise.resolve();
     this.settings = sanitizeSettings(readJson(FILES.settings, DEFAULT_SETTINGS));
     const custom = readJson(FILES.customLogos, []);
     this.customLogos = Array.isArray(custom) ? custom.filter(l => l && l.id && l.name) : [];
@@ -119,14 +133,55 @@ class Store {
     this.leaderboards = boards && typeof boards === 'object' ? boards : null;
   }
 
+  /**
+   * Branché sur Redis (daemon Vercel) : recharge réglages, logos perso et
+   * classements depuis Redis puis persiste chaque sauvegarde dans Redis.
+   */
+  async attachRedis(redis) {
+    this.redis = redis;
+    try {
+      const [rawSettings, rawCustom, rawBoards] = await Promise.all([
+        redis.get(KEYS.settings),
+        redis.get(KEYS.customLogos),
+        redis.get(KEYS.leaderboards),
+      ]);
+      if (rawSettings) {
+        const parsed = safeJsonParse(rawSettings, null);
+        if (parsed && typeof parsed === 'object') this.settings = sanitizeSettings(parsed);
+      }
+      if (rawCustom) {
+        const parsed = safeJsonParse(rawCustom, null);
+        if (Array.isArray(parsed)) this.customLogos = parsed.filter(l => l && l.id && l.name);
+      }
+      if (rawBoards) {
+        const parsed = safeJsonParse(rawBoards, null);
+        if (parsed && typeof parsed === 'object') this.leaderboards = parsed;
+      }
+    } catch (err) {
+      console.warn('[store] chargement Redis impossible :', (err && err.message) || err);
+    }
+    return this;
+  }
+
+  _persist(key, value) {
+    if (!this.redis) return this._persistChain;
+    const payload = JSON.stringify(value);
+    this._persistChain = this._persistChain
+      .then(() => this.redis.set(key, payload))
+      .catch(err => { console.warn('[store] sauvegarde Redis impossible :', (err && err.message) || err); });
+    return this._persistChain;
+  }
+
   saveSettings() {
     this.settings = sanitizeSettings(this.settings);
     writeJson(FILES.settings, this.settings);
+    this._persist(KEYS.settings, this.settings);
     return this.settings;
   }
 
   saveCustomLogos() {
     writeJson(FILES.customLogos, this.customLogos);
+    this._persist(KEYS.customLogos, this.customLogos);
   }
 
   loadLeaderboards() {
@@ -136,9 +191,15 @@ class Store {
   saveLeaderboards(data) {
     this.leaderboards = data;
     writeJson(FILES.leaderboards, data);
+    this._persist(KEYS.leaderboards, data);
+  }
+
+  /** Attend la fin des écritures Redis en cours (arrêt propre du daemon). */
+  flush() {
+    return this._persistChain;
   }
 }
 
 const store = new Store();
 
-module.exports = { store, DIRS, FILES, DEFAULT_SETTINGS, sanitizeSettings };
+module.exports = { store, Store, DIRS, FILES, DATA_DIR, DEFAULT_SETTINGS, sanitizeSettings };

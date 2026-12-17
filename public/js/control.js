@@ -17,9 +17,7 @@
   // on affiche une bannière d'aide et on protège les liens internes.
   if (window.ServerCheck) {
     window.ServerCheck.guardLinks();
-    window.ServerCheck.check().then(info => {
-      if (!info.ok) window.ServerCheck.showBanner();
-    });
+    window.ServerCheck.verify();
   }
 
   // ── Toasts ────────────────────────────────────────────────────────────────
@@ -82,6 +80,13 @@
   let boardsSig = '';
   let customSig = '';
   let soundSig = '';
+  let liveBlock = 1;
+  // reconnexion discrète (les WebSockets Vercel sont coupés toutes les 300 s)
+  let reconnectDelay = 800;
+  let reconnectTimer = null;
+  let connWarnTimer = null;
+  let healthTimer = null;
+  let awaitingState = false;
 
   function isEditing(el) {
     return document.activeElement === el || el.dataset.busy === '1';
@@ -125,7 +130,7 @@
       if (seq !== ctrlLoadSeq) return;
       ctrlImgReady = true;
       $('ctrlLoading').classList.remove('show');
-      if (state) ctrlRenderer.draw(state.block);
+      applyLive(true);
     } catch (err) {
       if (seq !== ctrlLoadSeq) return;
       try {
@@ -134,7 +139,7 @@
         if (seq !== ctrlLoadSeq) return;
         ctrlImgReady = true;
         $('ctrlLoading').classList.remove('show');
-        if (state) ctrlRenderer.draw(state.block);
+        applyLive(true);
       } catch (err2) {
         if (seq !== ctrlLoadSeq) return;
         $('ctrlLoading').classList.remove('show');
@@ -275,7 +280,6 @@
       $('ctrlLoading').classList.remove('show');
       $('ctrlIdle').classList.add('show');
     }
-    if (ctrlImgReady && cur) ctrlRenderer.draw(st.block);
 
     $('answerName').textContent = cur ? (cur.name || '—') : '—';
     if (cur) {
@@ -291,18 +295,6 @@
     const paused = !!(cur && st.paused && st.phase === 'playing');
     $('ctrlPreviewCard').classList.toggle('revealed', revealed);
     $('ctrlPaused').classList.toggle('show', paused);
-
-    const pct = Math.round((st.progress || 0) * 100);
-    $('ctrlProgressFill').style.width = pct + '%';
-    $('ctrlProgressPct').textContent = pct + '%';
-
-    const phasePill = $('phasePill');
-    phasePill.classList.remove('revealed', 'paused');
-    if (!cur) { phasePill.textContent = 'En attente'; }
-    else if (paused) { phasePill.textContent = 'En pause'; phasePill.classList.add('paused'); }
-    else if (revealed) { phasePill.textContent = 'Révélé'; phasePill.classList.add('revealed'); }
-    else if ((st.progress || 0) >= 0.999) { phasePill.textContent = 'Logo révélé'; phasePill.classList.add('revealed'); }
-    else { phasePill.textContent = 'En jeu'; }
 
     const winnerEl = $('ctrlWinner');
     if (st.winner) {
@@ -339,17 +331,76 @@
       const ls = st.logoStats;
       $('logoStatsText').textContent = `${ls.builtinCount} logos inclus (${ls.simpleIconCount} vectoriels) • ${ls.customCount} perso`;
     }
-    updateCountdown();
+    if (window.ServerCheck) window.ServerCheck.noteState();
+    applyLive(true);
   }
 
-  function updateCountdown() {
+  // ── Progression interpolée localement ─────────────────────────────────────
+  function computeProgress(now) {
+    if (!state || !state.current) return 0;
+    if (state.phase === 'revealed') return 1;
+    const c = state.clock;
+    if (!c) return Number(state.progress) || 0;
+    const dur = Math.max(1000, Number(c.roundDurationMs) || 75000);
+    const elapsed = (state.paused || c.paused) ? 0 : Math.max(0, now - (Number(c.anchorAt) || 0));
+    const p = (Number(c.progressBase) || 0) + elapsed / dur + (Number(c.boost) || 0);
+    return Math.max(0, Math.min(1, p));
+  }
+
+  function computeBlock(p) {
+    if (!state) return 1;
+    if (state.phase === 'revealed' || p >= 0.999) return 1;
+    const start = Math.max(8, Number(state.clock && state.clock.startPixel) || 40);
+    return Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
+  }
+
+  let pillSig = '';
+  function applyLive(force) {
     if (!state) return;
     const now = Date.now() + serverOffset;
+    const p = computeProgress(now);
+    const b = computeBlock(p);
+    const pctText = Math.round(p * 100) + '%';
+    const fill = $('ctrlProgressFill');
+    if (fill.style.width !== pctText) fill.style.width = pctText;
+    if ($('ctrlProgressPct').textContent !== pctText) $('ctrlProgressPct').textContent = pctText;
+
+    const cur = state.current;
+    const revealed = state.phase === 'revealed';
+    const paused = !!(cur && state.paused && state.phase === 'playing');
+    let pillText = 'En attente';
+    let pillCls = '';
+    if (cur) {
+      if (paused) { pillText = 'En pause'; pillCls = 'paused'; }
+      else if (revealed) { pillText = 'Révélé'; pillCls = 'revealed'; }
+      else if (p >= 0.999) { pillText = 'Logo révélé'; pillCls = 'revealed'; }
+      else { pillText = 'En jeu'; }
+    }
+    const sig = pillText + '|' + pillCls;
+    if (sig !== pillSig) {
+      pillSig = sig;
+      const phasePill = $('phasePill');
+      phasePill.classList.remove('revealed', 'paused');
+      if (pillCls) phasePill.classList.add(pillCls);
+      phasePill.textContent = pillText;
+    }
+
+    if (force || b !== liveBlock) {
+      liveBlock = b;
+      if (ctrlImgReady && cur) ctrlRenderer.draw(b);
+    }
+    updateCountdown(p);
+  }
+
+  function updateCountdown(progress) {
+    if (!state) return;
+    const now = Date.now() + serverOffset;
+    const p = progress == null ? computeProgress(now) : progress;
     const el = $('ctrlCountdown');
     let text = '';
     if (state.phase === 'revealed' && state.nextAt) {
       text = 'Prochain logo dans ' + Math.max(0, Math.ceil((state.nextAt - now) / 1000)) + ' s';
-    } else if (state.phase === 'playing' && (state.progress || 0) >= 0.999 && state.nextAt) {
+    } else if (state.phase === 'playing' && p >= 0.999 && state.nextAt) {
       text = 'Logo révélé • suivant dans ' + Math.max(0, Math.ceil((state.nextAt - now) / 1000)) + ' s';
     } else if (state.phase === 'playing' && state.paused) {
       text = 'Jeu en pause';
@@ -360,28 +411,60 @@
     }
     if (el.textContent !== text) el.textContent = text;
   }
-  setInterval(updateCountdown, 250);
+  setInterval(() => applyLive(false), 200);
 
   // ── Connexion WebSocket ───────────────────────────────────────────────────
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    const delay = reconnectDelay;
+    reconnectDelay = Math.min(Math.round(reconnectDelay * 1.5), 5000);
+    reconnectTimer = setTimeout(() => { reconnectTimer = null; connectWS(); }, delay);
+  }
+
+  function scheduleHealthCheck() {
+    if (healthTimer) return;
+    healthTimer = setTimeout(() => {
+      healthTimer = null;
+      if (awaitingState && window.ServerCheck) window.ServerCheck.verify();
+    }, 4500);
+  }
+
   function connectWS() {
     if (isFileMode) return; // fichier ouvert directement : pas de serveur, la bannière explique quoi faire
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    awaitingState = true;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=control`); }
-    catch { setTimeout(connectWS, 1500); return; }
+    catch { ws = null; scheduleReconnect(); scheduleHealthCheck(); return; }
 
     ws.onopen = () => {
-      if (window.ServerCheck) window.ServerCheck.hideBanner();
+      reconnectDelay = 800;
     };
     ws.onmessage = (msg) => {
       let data;
       try { data = JSON.parse(msg.data); } catch { return; }
-      if (data.type === 'state') applyState(data);
+      if (data.type === 'state') {
+        awaitingState = false;
+        if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
+        if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
+        applyState(data);
+      }
     };
     ws.onclose = () => {
-      const pill = $('statusPill');
-      pill.classList.remove('on', 'warn'); pill.classList.add('err');
-      $('statusText').textContent = 'Serveur déconnecté — reconnexion…';
-      setTimeout(connectWS, 1500);
+      ws = null;
+      // Coupure normale sur Vercel (300 s max) : on se reconnecte sans alarmer ;
+      // le statut ne passe en erreur que si aucun état n'arrive après 2,5 s.
+      if (!connWarnTimer) {
+        connWarnTimer = setTimeout(() => {
+          connWarnTimer = null;
+          if (!awaitingState) return;
+          const pill = $('statusPill');
+          pill.classList.remove('on', 'warn'); pill.classList.add('err');
+          $('statusText').textContent = 'Serveur déconnecté — reconnexion…';
+        }, 2500);
+      }
+      scheduleReconnect();
+      scheduleHealthCheck();
     };
     ws.onerror = () => { try { ws.close(); } catch { /* ignore */ } };
   }

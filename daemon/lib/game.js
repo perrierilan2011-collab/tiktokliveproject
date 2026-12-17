@@ -113,6 +113,19 @@ class Game extends EventEmitter {
     }, 600);
   }
 
+  /** Enregistre immédiatement les classements si une sauvegarde est en attente. */
+  flushSaves() {
+    if (!this.saveTimer) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.store.saveLeaderboards({
+      giftBoard: [...this.giftBoard.values()],
+      guessBoard: [...this.guessBoard.values()],
+      stats: { ...this.stats },
+      savedAt: Date.now(),
+    });
+  }
+
   // ── Progression / pixelisation ────────────────────────────────────────────
   nextDelayMs() {
     return Math.max(2, Number(this.settings.nextDelay) || 6) * 1000;
@@ -452,6 +465,16 @@ class Game extends EventEmitter {
       round: this.round,
       progress: Math.round(p * 1000) / 1000,
       block: this.blockSize(p),
+      // horloge de progression : permet aux clients de calculer la progression
+      // en temps réel entre deux snapshots (Vercel : snapshots moins fréquents)
+      clock: {
+        anchorAt: this.anchorAt,
+        progressBase: Math.round(this.progressBase * 100000) / 100000,
+        boost: Math.round(this.boost * 100000) / 100000,
+        roundDurationMs: Math.max(5, Number(this.settings.roundDuration) || 75) * 1000,
+        startPixel: Math.max(8, Number(this.settings.startPixel) || 40),
+        paused: !!this.paused,
+      },
       nextAt: this.nextAt,
       revealReason: this.revealReason,
       winner: this.winner,

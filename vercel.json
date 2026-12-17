@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/studio", "destination": "/control", "permanent": false },
+    { "source": "/studio/", "destination": "/control", "permanent": false },
+    { "source": "/dashboard", "destination": "/control", "permanent": false },
+    { "source": "/dashboard/", "destination": "/control", "permanent": false },
+    { "source": "/live", "destination": "/overlay", "permanent": false },
+    { "source": "/live/", "destination": "/overlay", "permanent": false }
+  ],
+  "functions": {
+    "server.js": {
+      "maxDuration": 300,
+      "memory": 1024,
+      "includeFiles": "public/**"
+    }
+  },
+  "daemons": {
+    "engine": {
+      "root": "daemon/",
+      "entrypoint": "Dockerfile",
+      "instances": {
+        "iad1": 1
+      },
+      "resources": {
+        "requests": {
+          "memory": "1Gi"
+        }
+      },
+      "terminationGracePeriodSeconds": 25
+    }
+  }
+}
