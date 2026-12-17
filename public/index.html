@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Devine le Logo LIVE — Le jeu de logos pour tes lives TikTok</title>
+  <meta name="description" content="Jeu de devinettes de logos pour TikTok LIVE : chat connecté, dé-pixelisation progressive, alertes cadeaux avec sons, classements et overlay prêt pour TikTok LIVE Studio / OBS." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/landing.css" />
+</head>
+<body>
+  <div class="lp-bg" aria-hidden="true">
+    <div class="lp-blob b1"></div>
+    <div class="lp-blob b2"></div>
+    <div class="lp-blob b3"></div>
+    <div class="lp-grid"></div>
+  </div>
+
+  <header class="lp-nav">
+    <a class="lp-brand" href="/">
+      <span class="lp-brand-ico">🎯</span>
+      <span class="lp-brand-name">DEVINE LE <span class="lp-grad">LOGO</span></span>
+    </a>
+    <nav class="lp-links">
+      <a href="#features">Fonctionnalités</a>
+      <a href="#etapes">Comment lancer</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="lp-nav-cta">
+      <a class="lp-btn ghost" href="/overlay" target="_blank" rel="noopener">Voir l'overlay</a>
+      <a class="lp-btn primary" href="/control">Ouvrir le studio</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="lp-hero">
+      <div class="lp-hero-txt">
+        <div class="lp-badge"><span class="lp-dot"></span> Jeu TikTok LIVE prêt à l'emploi</div>
+        <h1>DEVINE LE <span class="lp-grad">LOGO</span></h1>
+        <p class="lp-lead">
+          Le jeu de devinettes de logos pour ton live TikTok : le chat devine, le logo se
+          <b>dé-pixelise petit à petit</b>, et chaque <b>cadeau accélère la révélation</b> avec
+          alertes sons et classement des top cadeaux.
+        </p>
+        <div class="lp-hero-cta">
+          <a class="lp-btn primary big" href="/control">🎛️ Ouvrir le studio</a>
+          <a class="lp-btn secondary big" href="/overlay" target="_blank" rel="noopener">📺 Voir l'overlay</a>
+        </div>
+        <div class="lp-checks">
+          <span>✅ Chat TikTok connecté</span>
+          <span>✅ TikTok LIVE Studio &amp; OBS</span>
+          <span>✅ 320+ logos + les tiens</span>
+        </div>
+      </div>
+
+      <!-- Aperçu animé -->
+      <div class="lp-hero-visual">
+        <div class="lp-phone">
+          <div class="lp-phone-top">
+            <span class="lp-live"><span class="lp-dot"></span> LIVE</span>
+            <span class="lp-round">LOGO #12</span>
+          </div>
+          <div class="lp-phone-title">DEVINE LE <span class="lp-grad">LOGO</span></div>
+          <div class="lp-phone-card">
+            <canvas id="lpDemoCanvas" width="600" height="600"></canvas>
+            <div class="lp-phone-badge" id="lpDemoCat">📺 STREAMING</div>
+          </div>
+          <div class="lp-phone-bar"><div id="lpDemoBar"></div></div>
+          <div class="lp-phone-hint" id="lpDemoHint">Révélation 0% — 💎 les cadeaux accélèrent !</div>
+          <div class="lp-phone-bottom">
+            <div class="lp-mini-panel">
+              <div class="lp-mini-title">🏆 TOP CADEAUX</div>
+              <div class="lp-mini-row"><span class="lp-medal">👑</span><span class="lp-av" style="background:#7c3aed">L</span><span class="lp-mini-name">Léa</span><span class="lp-mini-val">💎 520</span></div>
+              <div class="lp-mini-row"><span class="lp-medal">🥈</span><span class="lp-av" style="background:#ff3d9a">M</span><span class="lp-mini-name">Max</span><span class="lp-mini-val">💎 150</span></div>
+              <div class="lp-mini-row"><span class="lp-medal">🥉</span><span class="lp-av" style="background:#35b8ff">S</span><span class="lp-mini-name">Sacha</span><span class="lp-mini-val">💎 25</span></div>
+            </div>
+            <div class="lp-mini-panel">
+              <div class="lp-mini-title">💬 CHAT LIVE</div>
+              <div class="lp-chat-line"><b style="color:#ffd86b">Hugo</b> c'est netflix ??</div>
+              <div class="lp-chat-line ok"><b style="color:#7dffb8">Léa</b> Netflix ✅</div>
+              <div class="lp-chat-line"><b style="color:#8fd3ff">Sacha</b> bien joué !</div>
+            </div>
+          </div>
+          <div class="lp-gift-pop" id="lpGiftPop">
+            <span class="lp-gift-ico">👑</span>
+            <span><b>@Léa</b> a envoyé <b>Galaxy</b> · ⚡ +26 %</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section class="lp-section" id="features">
+      <h2 class="lp-h2">Tout ce qu'il faut pour un live <span class="lp-grad">addictif</span></h2>
+      <p class="lp-sub">Un seul outil, un seul lien à coller dans TikTok LIVE Studio, et ton live devient interactif.</p>
+      <div class="lp-features">
+        <article class="lp-feature">
+          <div class="lp-fico">💬</div>
+          <h3>Chat TikTok connecté</h3>
+          <p>Le serveur se connecte à ton live TikTok et lit les messages en temps réel. Les bonnes réponses sont détectées automatiquement (majuscules, accents, alias et réponses alternatives acceptés).</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">🧩</div>
+          <h3>Dé-pixelisation progressive</h3>
+          <p>Le logo démarre très pixelisé puis devient net petit à petit. Tu règles la durée, la difficulté et le délai entre chaque logo.</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">🎁</div>
+          <h3>Cadeaux &amp; alertes sons</h3>
+          <p>Chaque cadeau déclenche une alerte animée et un son selon son palier (petit, moyen, gros, légendaire). Sons synthétisés inclus, ou tes sons <b>MyInstant</b> / fichiers audio.</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">🏆</div>
+          <h3>Classements en direct</h3>
+          <p>Top cadeaux (diamants) et top devineurs (points) s'affichent sur le live et se mettent à jour à chaque événement. Bonus de points pour les réponses rapides !</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">♾️</div>
+          <h3>Logos à l'infini</h3>
+          <p>Plus de 320 marques connues incluses, tirage aléatoire sans répétition, et tu ajoutes tes propres logos (image + réponses acceptées) pour un contenu vraiment illimité.</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">📱</div>
+          <h3>Prêt pour TikTok LIVE Studio</h3>
+          <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok. Colle le lien dans une source « Lien » (ou une source navigateur OBS), active le son, et c'est parti.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ETAPES -->
+    <section class="lp-section" id="etapes">
+      <h2 class="lp-h2">Lance ton live en <span class="lp-grad">3 étapes</span></h2>
+      <div class="lp-steps">
+        <div class="lp-step">
+          <div class="lp-step-num">1</div>
+          <h3>Connecte ton pseudo TikTok</h3>
+          <p>Ouvre le studio, entre ton pseudo TikTok et clique sur <b>Connecter</b> pendant que tu es en live. Le chat et les cadeaux arrivent tout seuls.</p>
+        </div>
+        <div class="lp-step">
+          <div class="lp-step-num">2</div>
+          <h3>Colle le lien dans TikTok LIVE Studio</h3>
+          <p>Ajouter une source → <b>Lien</b> → colle l'adresse de l'overlay → résolution personnalisée <b>1080 × 1920</b> → son activé. (OBS : Source navigateur 1080 × 1920.)</p>
+        </div>
+        <div class="lp-step">
+          <div class="lp-step-num">3</div>
+          <h3>Lance le jeu !</h3>
+          <p>Les viewers écrivent leurs réponses dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes. Le premier à trouver marque des points !</p>
+        </div>
+      </div>
+      <div class="lp-link-box">
+        <div>
+          <div class="lp-link-title">📺 Ton lien overlay</div>
+          <div class="lp-link-sub">À coller dans TikTok LIVE Studio (nécessite une adresse HTTPS publique : hébergement ou tunnel).</div>
+        </div>
+        <div class="lp-link-row">
+          <input id="lpOverlayUrl" readonly />
+          <button class="lp-btn primary" id="lpCopyBtn" type="button">Copier le lien</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="lp-section" id="faq">
+      <h2 class="lp-h2">Questions <span class="lp-grad">fréquentes</span></h2>
+      <div class="lp-faq">
+        <details>
+          <summary>Comment ajouter l'overlay dans TikTok LIVE Studio ?</summary>
+          <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active la résolution personnalisée et mets <b>1080 × 1920</b>, avec le son activé. TikTok LIVE Studio exige un lien <b>HTTPS</b> : héberge le serveur (Render, Railway, VPS…) ou utilise un tunnel (Cloudflare Tunnel, ngrok). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
+        </details>
+        <details>
+          <summary>Comment le chat et les cadeaux TikTok sont-ils récupérés ?</summary>
+          <p>Le serveur utilise la bibliothèque open source <code>tiktok-live-connector</code>. Tu entres simplement ton pseudo TikTok dans le studio pendant que tu es en live. Si TikTok limite les connexions, tu peux ajouter une clé API Euler Stream gratuite dans les options avancées du studio.</p>
+        </details>
+        <details>
+          <summary>Comment marcher avec MyInstant ou mes propres sons ?</summary>
+          <p>Dans le studio, section <b>Sons &amp; alertes cadeaux</b>, colle un lien de page MyInstant (le serveur extrait automatiquement le fichier audio) ou un lien direct <code>.mp3</code>, puis clique sur <b>OK</b>. Tu peux aussi importer un fichier audio (mp3, wav, ogg, m4a…) pour chaque palier de cadeau et pour la bonne réponse. Par défaut, des sons sont synthétisés automatiquement.</p>
+        </details>
+        <details>
+          <summary>Puis-je ajouter mes propres logos ?</summary>
+          <p>Oui ! Dans le studio, section <b>Logos personnalisés</b>, ajoute un nom, des réponses alternatives et une image (fichier ou URL). Tes logos rejoignent le tirage aléatoire, sans limite.</p>
+        </details>
+        <details>
+          <summary>Puis-je tester sans être en live ?</summary>
+          <p>Bien sûr : le studio contient un simulateur pour envoyer de faux cadeaux et de faux messages dans le chat, et ainsi vérifier l'overlay, les sons, les classements et les animations.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- CTA final -->
+    <section class="lp-final">
+      <h2>Prêt à faire deviner des logos à ton chat ?</h2>
+      <p>Ouvre le studio, connecte ton live et colle le lien dans TikTok LIVE Studio.</p>
+      <div class="lp-hero-cta center">
+        <a class="lp-btn primary big" href="/control">🎛️ Ouvrir le studio</a>
+        <a class="lp-btn secondary big" href="/overlay" target="_blank" rel="noopener">📺 Prévisualiser l'overlay</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lp-footer">
+    <span>🎯 Devine le Logo LIVE — pour TikTok LIVE Studio &amp; OBS</span>
+    <span>Les marques et logos affichés appartiennent à leurs propriétaires respectifs.</span>
+  </footer>
+
+  <script src="/js/pixel.js"></script>
+  <script src="/js/landing.js"></script>
+</body>
+</html>

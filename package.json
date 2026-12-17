@@ -1,0 +1,30 @@
+{
+  "name": "devine-le-logo-live",
+  "version": "1.0.0",
+  "description": "Jeu de devinettes de logos pour TikTok LIVE : chat connecté, défloutage progressif, classement des cadeaux, alertes sons et overlay prêt pour TikTok LIVE Studio / OBS.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "tiktok",
+    "live",
+    "overlay",
+    "logo",
+    "quiz",
+    "tiktok-live-connector",
+    "obs"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "multer": "^2.0.2",
+    "simple-icons": "^15.0.0",
+    "tiktok-live-connector": "^2.6.0",
+    "ws": "^8.18.3"
+  }
+}

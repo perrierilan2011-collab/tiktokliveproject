@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Devine le Logo — Overlay LIVE</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/overlay.css" />
+</head>
+<body>
+  <div id="stage" class="stage bg-gradient">
+    <!-- Décor de fond -->
+    <div class="bg-decor" aria-hidden="true">
+      <div class="blob blob-1"></div>
+      <div class="blob blob-2"></div>
+      <div class="blob blob-3"></div>
+      <div class="bg-grid"></div>
+      <div class="vignette"></div>
+    </div>
+
+    <!-- En-tête -->
+    <header class="top">
+      <div class="live-pill">
+        <span class="live-dot"></span>
+        <span class="live-txt">LIVE</span>
+        <span class="pill-sep"></span>
+        <span class="live-game">DEVINE LE LOGO</span>
+      </div>
+      <div class="round-pill">
+        <span class="round-label">LOGO</span>
+        <span class="round-num" id="roundNum">#1</span>
+      </div>
+    </header>
+
+    <!-- Titre -->
+    <div class="title-wrap">
+      <h1 class="title">DEVINE LE <span class="grad">LOGO</span></h1>
+      <p class="subtitle" id="subtitle">Écris ta réponse dans le chat 💬</p>
+    </div>
+
+    <!-- Zone logo -->
+    <main class="logo-zone">
+      <div class="logo-card" id="logoCard">
+        <div class="card-sheen"></div>
+        <div class="card-badge badge-left">LOGO <span id="cardRound">#1</span></div>
+        <div class="card-badge badge-right" id="catBadge">🎯 DIVERS</div>
+        <div class="logo-tile">
+          <canvas id="logoScreen" width="720" height="720"></canvas>
+          <div class="scanlines" id="scanlines"></div>
+          <div class="overlay-state" id="idleOverlay">
+            <div class="idle-q">?</div>
+            <div class="idle-txt">En attente du prochain logo…</div>
+          </div>
+          <div class="overlay-state" id="pausedOverlay">
+            <div class="paused-ico">⏸</div>
+            <div class="idle-txt">Jeu en pause</div>
+          </div>
+          <div class="overlay-state" id="loadingOverlay">
+            <div class="spinner"></div>
+            <div class="idle-txt">Chargement du logo…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bannière gagnant / réponse -->
+      <div class="winner-banner" id="winnerBanner">
+        <div class="winner-ico" id="winnerIco">🏆</div>
+        <div class="winner-txt">
+          <div class="winner-title" id="winnerTitle">BRAVO !</div>
+          <div class="winner-sub" id="winnerSub">Réponse • +0 pts</div>
+        </div>
+      </div>
+
+      <!-- Progression -->
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <span class="progress-label" id="progressLabel">RÉVÉLATION</span>
+          <span class="progress-pct" id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-hint" id="progressHint">💎 Chaque cadeau accélère la révélation !</div>
+      </div>
+    </main>
+
+    <!-- Bas : classements + chat -->
+    <section class="bottom" id="bottom">
+      <div class="panel gift-panel" id="giftPanel">
+        <div class="panel-head">
+          <span class="panel-title"><span class="ico">🏆</span> TOP CADEAUX</span>
+          <span class="panel-sub" id="giftTotal"></span>
+        </div>
+        <div class="gift-list" id="giftList"></div>
+        <div class="empty-list" id="giftEmpty">Aucun cadeau pour le moment…<br /><span>Sois le premier à soutenir le live ! 💎</span></div>
+      </div>
+
+      <div class="side-col">
+        <div class="panel guess-panel" id="guessPanel">
+          <div class="panel-head">
+            <span class="panel-title"><span class="ico">⭐</span> DEVINEURS</span>
+          </div>
+          <div class="guess-list" id="guessList"></div>
+          <div class="empty-list small" id="guessEmpty">Personne n'a encore trouvé…</div>
+        </div>
+
+        <div class="panel chat-panel" id="chatPanel">
+          <div class="panel-head">
+            <span class="panel-title"><span class="ico">💬</span> CHAT LIVE</span>
+          </div>
+          <div class="chat-list" id="chatList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Alertes cadeaux -->
+    <div class="gift-alert-layer" id="giftAlerts"></div>
+    <div class="screen-flash" id="screenFlash"></div>
+    <canvas id="confetti" width="1080" height="1920"></canvas>
+
+    <!-- Bandeau hors-ligne (visible seulement si aucun logo / erreur) -->
+    <div class="conn-badge" id="connBadge" hidden>Connexion à l'overlay…</div>
+  </div>
+
+  <script src="/js/pixel.js"></script>
+  <script src="/js/audio.js"></script>
+  <script src="/js/overlay.js"></script>
+</body>
+</html>

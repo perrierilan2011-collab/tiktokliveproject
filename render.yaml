@@ -1,0 +1,17 @@
+# Blueprint Render — https://render.com/docs/blueprint-spec
+# Déploie le serveur Node (Express + WebSocket) avec HTTPS automatique.
+# Note : sur le plan gratuit, le disque est éphémère (data/ est perdu aux redéploiements
+# et le service s'endort après inactivité). Voir README.md → Déploiement.
+services:
+  - type: web
+    name: devine-le-logo-live
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.0"

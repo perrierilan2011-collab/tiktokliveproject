@@ -1,0 +1,484 @@
+/* Overlay LIVE — logique client */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const nf = new Intl.NumberFormat('fr-FR');
+  const fmtPct = (n) => String(Math.round(Number(n) * 10) / 10).replace('.', ',');
+
+  const CAT_EMOJI = {
+    'Streaming': '📺', 'TV': '📺', 'TV / Radio': '📻', 'Cinéma': '🎬', 'Divertissement': '✨',
+    'Réseaux sociaux': '📱', 'Tech': '💻', 'Tech / Commerce': '💻', 'Gaming': '🎮', 'Jeux vidéo': '🎮',
+    'Mode': '👕', 'Luxe': '💎', 'Beauté': '💄', 'Sport': '⚽', 'Auto': '🚗', 'Moto': '🏍️',
+    'Transport': '✈️', 'Mobilité': '🚕', 'Voyage': '🧳', 'Food': '🍔', 'Boissons': '🥤',
+    'Commerce': '🛒', 'Boutique': '🛍️', 'Énergie': '⚡', 'Banque': '💳', 'Espace': '🚀',
+    'Internet': '🌐', 'Personnalisé': '⭐', 'Divers': '🎯',
+  };
+
+  const stage = $('stage');
+  const canvas = $('logoScreen');
+  const renderer = new window.PixelRenderer(canvas);
+  const idleOverlay = $('idleOverlay');
+  const pausedOverlay = $('pausedOverlay');
+  const loadingOverlay = $('loadingOverlay');
+  const logoCard = $('logoCard');
+  const winnerBanner = $('winnerBanner');
+  const progressFill = $('progressFill');
+  const progressPct = $('progressPct');
+  const progressLabel = $('progressLabel');
+  const progressHint = $('progressHint');
+  const subtitle = $('subtitle');
+  const giftList = $('giftList');
+  const giftEmpty = $('giftEmpty');
+  const guessList = $('guessList');
+  const guessEmpty = $('guessEmpty');
+  const chatList = $('chatList');
+  const giftAlerts = $('giftAlerts');
+  const screenFlash = $('screenFlash');
+  const connBadge = $('connBadge');
+  const bottom = $('bottom');
+  const catBadge = $('catBadge');
+
+  let state = null;
+  let serverOffset = 0;
+  let curKey = null;
+  let loadSeq = 0;
+  let imgReady = false;
+  let chatLastId = null;
+  let prevGiftDiamonds = new Map();
+  let giftQueue = [];
+  let alertBusy = false;
+  let ws = null;
+
+  // ── Mise à l'échelle 1080x1920 ────────────────────────────────────────────
+  function fitStage() {
+    const scale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
+    stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+
+  // ── Utilitaires ───────────────────────────────────────────────────────────
+  function nameColor(name) {
+    const palette = ['#ff7ab8', '#7ce9ff', '#ffd86b', '#9dffc4', '#c4a6ff', '#ffa07a', '#8fd3ff', '#ff9ce6'];
+    let h = 0;
+    const s = String(name || '');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return palette[Math.abs(h) % palette.length];
+  }
+
+  function avatarHtml(user, cls) {
+    const name = String((user && (user.nickname || user.uniqueId)) || '?');
+    const initial = esc(name.trim().charAt(0).toUpperCase() || '?');
+    const avatar = user && user.avatar ? esc(user.avatar) : '';
+    const img = avatar ? `<img src="${avatar}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">` : '';
+    return `<span class="avatar ${cls || ''}"><span>${initial}</span>${img}</span>`;
+  }
+
+  function rankHtml(rank, big) {
+    if (rank === 1) return '<span class="rank-ico">👑</span>';
+    if (rank === 2) return '<span class="rank-ico">🥈</span>';
+    if (rank === 3) return '<span class="rank-ico">🥉</span>';
+    return `<span class="rank-num">${rank}</span>`;
+  }
+
+  // ── Chargement du logo ────────────────────────────────────────────────────
+  async function loadLogo(logo, key) {
+    const seq = ++loadSeq;
+    curKey = key;
+    imgReady = false;
+    loadingOverlay.classList.add('show');
+    try {
+      await renderer.load(logo.imageUrl + '?r=' + encodeURIComponent(key));
+      if (seq !== loadSeq) return;
+      imgReady = true;
+      loadingOverlay.classList.remove('show');
+      if (state) renderer.draw(state.block);
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      try {
+        await new Promise(r => setTimeout(r, 700));
+        await renderer.load(logo.imageUrl + '?r=' + encodeURIComponent(key) + '&retry=1');
+        if (seq !== loadSeq) return;
+        imgReady = true;
+        loadingOverlay.classList.remove('show');
+        if (state) renderer.draw(state.block);
+      } catch (err2) {
+        if (seq !== loadSeq) return;
+        loadingOverlay.classList.remove('show');
+        loadingOverlay.querySelector('.idle-txt').textContent = 'Logo introuvable';
+      }
+    }
+  }
+
+  // ── Rendu état ────────────────────────────────────────────────────────────
+  function applyState(st) {
+    state = st;
+    serverOffset = (st.serverNow || Date.now()) - Date.now();
+
+    stage.classList.toggle('bg-transparent', st.settings.background === 'transparent');
+    stage.classList.toggle('bg-gradient', st.settings.background !== 'transparent');
+
+    $('roundNum').textContent = '#' + (st.round || 0);
+    $('cardRound').textContent = '#' + (st.round || 0);
+
+    const cur = st.current;
+    if (cur && cur.cat) {
+      catBadge.textContent = `${CAT_EMOJI[cur.cat] || '🎯'} ${cur.cat.toUpperCase()}`;
+      catBadge.hidden = false;
+    } else {
+      catBadge.hidden = true;
+    }
+
+    // logo
+    if (cur) {
+      const key = (st.round || 0) + ':' + cur.id;
+      if (key !== curKey || !imgReady) {
+        if (key !== curKey) loadLogo(cur, key);
+      }
+      idleOverlay.classList.remove('show');
+    } else {
+      curKey = null;
+      imgReady = false;
+      renderer.clear();
+      loadingOverlay.classList.remove('show');
+      idleOverlay.classList.add('show');
+    }
+
+    const revealed = st.phase === 'revealed';
+    logoCard.classList.toggle('revealed', revealed);
+    logoCard.classList.toggle('paused', !!st.paused && !revealed);
+
+    pausedOverlay.classList.toggle('show', !!(cur && st.paused && st.phase === 'playing'));
+
+    if (imgReady && cur) renderer.draw(st.block);
+    $('scanlines').style.opacity = st.block > 1 ? '0.9' : '0.25';
+
+    // bannière gagnant / réponse
+    if (revealed && cur) {
+      winnerBanner.classList.add('show');
+      if (st.winner) {
+        winnerBanner.classList.remove('manual');
+        $('winnerIco').textContent = '🏆';
+        $('winnerTitle').textContent = `BRAVO @${st.winner.nickname} !`;
+        $('winnerSub').innerHTML = `✅ ${esc(cur.name || '')} • <b>+${st.winner.points} pts</b>`;
+      } else {
+        winnerBanner.classList.add('manual');
+        $('winnerIco').textContent = '💡';
+        $('winnerTitle').textContent = `La réponse était : ${cur.name || '?'}`;
+        $('winnerSub').textContent = 'Prépare-toi pour le prochain logo…';
+      }
+    } else {
+      winnerBanner.classList.remove('show', 'manual');
+    }
+
+    // progression
+    const pct = Math.round((st.progress || 0) * 100);
+    progressFill.style.width = pct + '%';
+    progressPct.textContent = pct + '%';
+    progressLabel.textContent = revealed ? 'TERMINÉ' : 'RÉVÉLATION';
+
+    // sous-titre
+    let sub;
+    if (revealed) sub = st.nextAt ? 'Prépare-toi pour le prochain logo…' : 'En attente du prochain logo…';
+    else if (st.paused) sub = 'Jeu en pause ⏸';
+    else sub = 'Écris ta réponse dans le chat 💬';
+    if (subtitle.textContent !== sub) subtitle.textContent = sub;
+
+    // panneaux
+    const s = st.settings || {};
+    bottom.classList.toggle('hide-gift', !s.showGiftBoard);
+    bottom.classList.toggle('hide-guess', !s.showGuessBoard);
+    bottom.classList.toggle('hide-chat', !s.showChat);
+
+    renderGiftBoard(st.giftBoard || [], st.stats || {});
+    renderGuessBoard(st.guessBoard || []);
+    if (s.showChat) renderChat(st.chat || []);
+
+    tickCountdown();
+  }
+
+  function tickCountdown() {
+    if (!state) return;
+    const now = Date.now() + serverOffset;
+    const st = state;
+    let text;
+    if (st.phase === 'revealed') {
+      if (st.nextAt) {
+        const left = Math.max(0, Math.ceil((st.nextAt - now) / 1000));
+        text = `⏳ Prochain logo dans ${left}s`;
+      } else {
+        text = '⏭ En attente du prochain logo…';
+      }
+    } else if (st.paused) {
+      text = '⏸ Jeu en pause';
+    } else if ((st.progress || 0) >= 0.999) {
+      if (st.nextAt) {
+        const left = Math.max(0, Math.ceil((st.nextAt - now) / 1000));
+        text = `👀 Logo révélé ! Prochain dans ${left}s`;
+      } else {
+        text = '👀 Logo révélé ! À vous de deviner…';
+      }
+    } else {
+      const b = (st.settings && st.settings.boostPerDiamond) || 0;
+      text = b > 0
+        ? `💎 Chaque cadeau accélère la révélation ! (+${fmtPct(b)} % / diamant)`
+        : '💎 Chaque cadeau accélère la révélation !';
+    }
+    if (progressHint.textContent !== text) progressHint.textContent = text;
+  }
+  setInterval(tickCountdown, 250);
+
+  function renderGiftBoard(board, stats) {
+    $('giftTotal').textContent = stats.diamonds ? `${nf.format(stats.diamonds)} 💎` : '';
+    if (!board.length) {
+      giftList.innerHTML = '';
+      giftEmpty.classList.add('show');
+      return;
+    }
+    giftEmpty.classList.remove('show');
+    const rows = board.slice(0, 7).map((g, i) => {
+      const rank = i + 1;
+      const prev = prevGiftDiamonds.get(g.uniqueId);
+      const bump = prev !== undefined && prev !== g.diamonds ? ' bump' : '';
+      return `<div class="gift-row rank-${rank}${bump}">
+        <div class="g-rank">${rankHtml(rank)}</div>
+        ${avatarHtml(g, '')}
+        <div class="g-meta">
+          <div class="g-name">${esc(g.nickname || g.uniqueId)}</div>
+          <div class="g-last">${g.lastGift ? 'Dernier : ' + esc(g.lastGift) : (g.gifts || 0) + ' cadeau(x)'}</div>
+        </div>
+        <div class="g-diamonds"><span class="gem">💎</span>${nf.format(g.diamonds || 0)}</div>
+      </div>`;
+    }).join('');
+    giftList.innerHTML = rows;
+    prevGiftDiamonds = new Map(board.map(g => [g.uniqueId, g.diamonds]));
+  }
+
+  function renderGuessBoard(board) {
+    if (!board.length) {
+      guessList.innerHTML = '';
+      guessEmpty.classList.add('show');
+      return;
+    }
+    guessEmpty.classList.remove('show');
+    guessList.innerHTML = board.slice(0, 3).map((g, i) => {
+      const rank = i + 1;
+      return `<div class="guess-row r${rank}">
+        <div class="g-rank">${rankHtml(rank)}</div>
+        ${avatarHtml(g, '')}
+        <div class="g-name">${esc(g.nickname || g.uniqueId)}</div>
+        <div class="guess-pts">${nf.format(g.points || 0)}<small>pts</small></div>
+      </div>`;
+    }).join('');
+  }
+
+  function chatRowHtml(m) {
+    if (m.system) return `<div class="chat-row system">${esc(m.text)}</div>`;
+    const u = m.user || {};
+    return `<div class="chat-row${m.correct ? ' correct' : ''}">
+      ${avatarHtml(u, 'chat-avatar')}
+      <div class="chat-body"><span class="chat-name" style="color:${nameColor(u.nickname)}">${esc(u.nickname || u.uniqueId)}</span>${esc(m.text)}${m.correct ? ' <span class="chat-ok">✅</span>' : ''}</div>
+    </div>`;
+  }
+
+  function renderChat(chat) {
+    if (!chat.length) {
+      if (chatLastId === null) return;
+    }
+    const lastIdx = chatLastId ? chat.findIndex(m => m.id === chatLastId) : -1;
+    let incoming;
+    if (!chatLastId || lastIdx === -1) {
+      // reconstruction : on garde les 7 derniers
+      chatList.innerHTML = '';
+      incoming = chat.slice(-7);
+    } else if (lastIdx === chat.length - 1) {
+      return; // rien de nouveau
+    } else {
+      incoming = chat.slice(lastIdx + 1);
+    }
+    if (!incoming.length) return;
+    const frag = document.createDocumentFragment();
+    for (const m of incoming) {
+      const div = document.createElement('div');
+      div.innerHTML = chatRowHtml(m).trim();
+      frag.appendChild(div.firstElementChild);
+    }
+    chatList.appendChild(frag);
+    while (chatList.children.length > 7) chatList.removeChild(chatList.firstElementChild);
+    chatLastId = chat[chat.length - 1].id;
+  }
+
+  // ── Alertes cadeaux ───────────────────────────────────────────────────────
+  const TIER_EMOJI = ['🎁', '✨', '🔥', '👑'];
+
+  function showGiftAlert(evt) {
+    const tier = Math.max(0, Math.min(3, Number(evt.tier) || 0));
+    const boostTxt = evt.boostPct > 0
+      ? `<span class="alert-boost">⚡ Révélation +${fmtPct(evt.boostPct)} %</span>`
+      : `<span class="alert-thanks">Merci pour le soutien ! 💜</span>`;
+    const el = document.createElement('div');
+    el.className = `gift-alert tier-${tier}`;
+    el.innerHTML = `
+      <div class="alert-avatar"><span>${esc(String(evt.user && (evt.user.nickname || evt.user.uniqueId) || '?').charAt(0).toUpperCase())}</span>${evt.user && evt.user.avatar ? `<img src="${esc(evt.user.avatar)}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">` : ''}</div>
+      <div class="alert-main">
+        <div class="alert-top"><span class="alert-user">@${esc(evt.user && evt.user.nickname || 'viewer')}</span> a envoyé</div>
+        <div class="alert-gift"><span class="alert-gift-name">${esc(evt.giftName || 'Cadeau')}</span><span class="alert-count">x${evt.count || 1}</span></div>
+        <div class="alert-bottom"><span class="alert-diamonds">💎 ${nf.format(evt.totalDiamonds || 0)}</span>${boostTxt}</div>
+      </div>
+      <div class="alert-emoji">${TIER_EMOJI[tier]}</div>`;
+    giftAlerts.appendChild(el);
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
+
+    if (state) window.LiveAudio.play('gift', tier, state.sounds);
+    if (tier >= 3) {
+      screenFlash.classList.remove('flash');
+      void screenFlash.offsetWidth;
+      screenFlash.classList.add('flash');
+      burstConfetti(170, { x: 540, y: 470, spread: 300 });
+    } else if (tier === 2) {
+      burstConfetti(60, { x: 540, y: 470, spread: 200 });
+    }
+  }
+
+  function hideGiftAlert() {
+    const el = giftAlerts.querySelector('.gift-alert');
+    if (!el) return;
+    el.classList.remove('show');
+    el.classList.add('out');
+    setTimeout(() => { try { el.remove(); } catch { /* ignore */ } }, 320);
+  }
+
+  function processGiftQueue() {
+    if (alertBusy || !giftQueue.length) return;
+    alertBusy = true;
+    const evt = giftQueue.shift();
+    showGiftAlert(evt);
+    const dur = evt.tier >= 3 ? 4300 : evt.tier === 2 ? 3400 : 2900;
+    setTimeout(() => {
+      hideGiftAlert();
+      setTimeout(() => { alertBusy = false; processGiftQueue(); }, 300);
+    }, dur);
+  }
+
+  function handleEvent(evt) {
+    if (!evt || !evt.type) return;
+    if (evt.type === 'gift') {
+      giftQueue.push(evt);
+      processGiftQueue();
+    } else if (evt.type === 'winner') {
+      window.LiveAudio.unlock();
+      if (state) window.LiveAudio.play('win', 0, state.sounds);
+      burstConfetti(170, { x: 540, y: 500, spread: 380 });
+    }
+  }
+
+  // ── Confettis ─────────────────────────────────────────────────────────────
+  const cvs = $('confetti');
+  const cctx = cvs.getContext('2d');
+  let particles = [];
+  let confettiRunning = false;
+
+  function burstConfetti(n, opts) {
+    const o = opts || {};
+    const cx = o.x == null ? 540 : o.x;
+    const cy = o.y == null ? 500 : o.y;
+    const spread = o.spread == null ? 300 : o.spread;
+    const colors = ['#ff3d9a', '#ffd43b', '#35e6ff', '#a855f7', '#3ee88f', '#ffffff', '#ff8a3d'];
+    for (let i = 0; i < n; i++) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.95;
+      const speed = 9 + Math.random() * 19;
+      particles.push({
+        x: cx + (Math.random() - 0.5) * spread * 0.6,
+        y: cy + (Math.random() - 0.5) * 40,
+        vx: Math.cos(angle) * speed + (Math.random() - 0.5) * 7,
+        vy: Math.sin(angle) * speed - 3,
+        g: 0.36 + Math.random() * 0.2,
+        w: 10 + Math.random() * 13,
+        h: 6 + Math.random() * 10,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.36,
+        color: colors[(Math.random() * colors.length) | 0],
+        life: 1,
+        decay: 0.006 + Math.random() * 0.007,
+        shape: Math.random() < 0.25 ? 'circle' : 'rect',
+      });
+    }
+    if (!confettiRunning) {
+      confettiRunning = true;
+      requestAnimationFrame(stepConfetti);
+    }
+  }
+
+  function stepConfetti() {
+    cctx.clearRect(0, 0, 1080, 1920);
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vy += p.g;
+      p.vx *= 0.992;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      p.life -= p.decay;
+      if (p.life <= 0 || p.y > 2040) { particles.splice(i, 1); continue; }
+      cctx.save();
+      cctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4));
+      cctx.translate(p.x, p.y);
+      cctx.rotate(p.rot);
+      cctx.fillStyle = p.color;
+      if (p.shape === 'circle') {
+        cctx.beginPath();
+        cctx.arc(0, 0, p.w / 2, 0, Math.PI * 2);
+        cctx.fill();
+      } else {
+        cctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      }
+      cctx.restore();
+    }
+    if (particles.length) {
+      requestAnimationFrame(stepConfetti);
+    } else {
+      confettiRunning = false;
+      cctx.clearRect(0, 0, 1080, 1920);
+    }
+  }
+
+  // ── WebSocket ─────────────────────────────────────────────────────────────
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    try { ws = new WebSocket(`${proto}://${location.host}/ws?role=overlay`); }
+    catch (err) { setTimeout(connectWS, 1500); return; }
+
+    ws.onopen = () => {
+      connBadge.hidden = true;
+    };
+    ws.onmessage = (msg) => {
+      let data;
+      try { data = JSON.parse(msg.data); } catch { return; }
+      if (data.type === 'state') {
+        connBadge.hidden = true;
+        applyState(data);
+      } else if (data.type === 'event') {
+        handleEvent(data.event);
+      }
+    };
+    ws.onclose = () => {
+      connBadge.hidden = false;
+      connBadge.textContent = 'Reconnexion à l\'overlay…';
+      setTimeout(connectWS, 1500);
+    };
+    ws.onerror = () => { try { ws.close(); } catch { /* ignore */ } };
+  }
+
+  // Ping pour garder la connexion active
+  setInterval(() => {
+    if (ws && ws.readyState === 1) {
+      try { ws.send(JSON.stringify({ type: 'ping' })); } catch { /* ignore */ }
+    }
+  }, 25000);
+
+  connectWS();
+})();
