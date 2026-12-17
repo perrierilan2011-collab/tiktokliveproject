@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "express",
   "redirects": [
     { "source": "/studio", "destination": "/control", "permanent": false },
     { "source": "/studio/", "destination": "/control", "permanent": false },
@@ -11,7 +12,6 @@
   "functions": {
     "server.js": {
       "maxDuration": 300,
-      "memory": 1024,
       "includeFiles": "public/**"
     }
   },

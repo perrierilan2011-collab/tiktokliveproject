@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Jeu de devinettes de logos pour TikTok LIVE : chat connecté, défloutage progressif, classement des cadeaux, alertes sons et overlay prêt pour TikTok LIVE Studio / OBS.",
   "main": "server.js",
+  "type": "commonjs",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"

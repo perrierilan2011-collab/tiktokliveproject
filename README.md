@@ -4,7 +4,9 @@ Le jeu de devinettes de logos pour tes **lives TikTok** : les spectateurs devine
 
 Interface, messages et documentation en français. Les sons par défaut sont synthétisés : aucun fichier externe n'est nécessaire pour démarrer.
 
-> ☁️ **Déploiement Vercel prêt** : le dépôt contient `vercel.json`, un **daemon « engine »** (moteur du jeu + connexion TikTok) et une **fonction Express + WebSocket**. Sur Vercel, l'état est partagé par **Upstash for Redis**. Voir [Déployer sur Vercel](#-déployer-sur-vercel-pas-à-pas).
+> ⚡ **Déploiement le plus simple (recommandé) : Render** — un seul serveur Node fait tout (site, jeu, connexion TikTok, sauvegardes), **aucun stockage externe à configurer**. Clique sur [Deploy to Render](https://render.com/deploy?repo=https://github.com/perrierilan2011-collab/tiktokliveproject) ou suis [Déployer en 1 clic sur Render](#-déploiement-le-plus-simple-render). Le site et le studio restent identiques.
+>
+> ☁️ **Vercel** reste possible (fonction serverless + daemon + **Upstash for Redis** obligatoire) : voir [Déployer sur Vercel](#-déployer-sur-vercel-pas-à-pas). Sans Redis, le moteur du jeu ne tourne pas sur Vercel.
 
 ---
 
@@ -43,6 +45,19 @@ Puis ouvre :
 Le jeu démarre automatiquement avec un premier logo. Les réglages, classements et logos personnalisés sont enregistrés dans `data/` (ignoré par git). Le mode local ne nécessite **ni Redis ni compte Vercel**.
 
 Pour le développement : `npm run dev` (redémarrage automatique avec `node --watch`).
+
+---
+
+## ⚡ Déploiement le plus simple : Render
+
+Render héberge le serveur Node classique (le même qu'en local) avec une URL **HTTPS** automatique, sans Redis, sans daemon ni variables à créer :
+
+1. Va sur [render.com](https://render.com/) → **New** → **Blueprint** (ou clique sur [Deploy to Render](https://render.com/deploy?repo=https://github.com/perrierilan2011-collab/tiktokliveproject)).
+2. Sélectionne le dépôt GitHub `perrierilan2011-collab/tiktokliveproject`. Render lit [`render.yaml`](render.yaml) et propose le service **devine-le-logo-live** (plan gratuit).
+3. Clique sur **Deploy** et attends la fin du build (~1–2 min).
+4. Ouvre `https://ton-service.onrender.com/control`, connecte ton pseudo TikTok, et colle `https://ton-service.onrender.com/overlay` dans TikTok LIVE Studio (1080 × 1920, son activé).
+
+> ⚠️ Plan gratuit Render : le service s'endort après ~15 min sans trafic (le premier chargement prend alors ~50 s ; ouvre l'overlay/le studio avant le live pour le réveiller) et le disque est éphémère : réglages, classements et fichiers importés sont perdus à chaque redéploiement/redémarrage. Pour les conserver, ajoute un disque persistant (plan payant) ou utilise Docker sur un VPS. Render n'utilise ni le daemon ni Redis : le serveur fait tout, comme en local.
 
 ---
 

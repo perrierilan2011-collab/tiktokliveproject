@@ -761,6 +761,9 @@ server.on('error', err => {
   process.exit(1);
 });
 
+// IMPORTANT : sur Vercel, @vercel/node intercepte http.Server.prototype.listen
+// pendant le chargement du module pour récupérer le serveur (WebSockets inclus).
+// Il faut donc TOUJOURS appeler server.listen(), même en production Vercel.
 server.listen(PORT, () => {
   if (IS_VERCEL) {
     console.log('🎯 Devine le Logo LIVE — fonction Vercel prête (état via Redis + daemon engine)');
