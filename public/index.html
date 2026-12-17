@@ -5,11 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Devine le Logo LIVE — Le jeu de logos pour tes lives TikTok</title>
   <meta name="description" content="Jeu de devinettes de logos pour TikTok LIVE : chat connecté, dé-pixelisation progressive, alertes cadeaux avec sons, classements et overlay prêt pour TikTok LIVE Studio / OBS." />
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/landing.css" />
+  <script>
+    // Chemins relatifs si le fichier HTML est ouvert directement (file://), absolus sinon.
+    (function () {
+      var file = location.protocol === 'file:';
+      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? 'css/landing.css' : '/css/landing.css') + '" />');
+    })();
+  </script>
 </head>
 <body>
   <div class="lp-bg" aria-hidden="true">
@@ -206,7 +212,12 @@
     <span>Les marques et logos affichés appartiennent à leurs propriétaires respectifs.</span>
   </footer>
 
-  <script src="/js/pixel.js"></script>
-  <script src="/js/landing.js"></script>
+  <script>
+    (function () {
+      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var files = ['server-check', 'pixel', 'landing'];
+      for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
+    })();
+  </script>
 </body>
 </html>

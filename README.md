@@ -50,6 +50,8 @@ Pour le développement : `npm run dev` (redémarrage automatique avec `node --wa
    - Alternative OBS : *Source* → *Navigateur*, URL de l'overlay, largeur `1080`, hauteur `1920`.
 3. **C'est parti !** Les viewers écrivent leurs réponses dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes. Le premier à trouver marque des points (plus il trouve tôt, plus il gagne de points).
 
+> 💡 **Ne pas ouvrir `public/index.html` directement** (double-clic, Live Server, aperçu statique) : ce n'est pas un site statique, les boutons « Ouvrir le studio » et « Voir l'overlay » ont besoin du serveur Node. Lance toujours `npm start` puis passe par `http://localhost:3000`. Si la page est ouverte sans le serveur, un bandeau d'alerte s'affiche désormais et les liens ne mènent plus à une page introuvable.
+
 > ⚠️ **TikTok LIVE Studio exige un lien HTTPS public** : `http://localhost:3000/overlay` ne fonctionnera pas dans LIVE Studio sur une autre machine ni depuis leurs serveurs. Deux solutions :
 > - **Héberger le site** en HTTPS (Render, Railway, VPS avec Caddy/Nginx + Let's Encrypt, etc. — voir [Déploiement](#-déploiement)),
 > - ou **ouvrir un tunnel HTTPS** vers ton PC : [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) (`cloudflared tunnel --url http://localhost:3000`) ou `ngrok http 3000`, puis utiliser l'URL `https://…/overlay` fournie. Le studio et l'overlay doivent pointer vers **le même serveur** (même instance) pour partager l'état du jeu.
@@ -214,6 +216,7 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 
 | Problème | Solution |
 | --- | --- |
+| « La page n'existe pas » quand je clique sur les boutons | La page a été ouverte sans le serveur (fichier `public/index.html` en double-clic, Live Server, aperçu statique). Lance `npm start` dans le dossier du projet puis ouvre **`http://localhost:3000`**. Un bandeau d'aide s'affiche aussi directement dans la page si le serveur n'est pas détecté. |
 | « Ce compte n'est pas en live actuellement » | Lance ton live TikTok **avant** de te connecter, vérifie le pseudo (sans `@`), puis reconnecte-toi. |
 | « Limite de signatures TikTok atteinte » | Ajoute une **clé API Euler Stream** gratuite (compte sur [eulerstream.com](https://www.eulerstream.com/)) dans *Connexion TikTok LIVE → Options avancées*. |
 | La connexion TikTok échoue ou se coupe | Vérifie ta connexion internet, laisse « Reconnexion automatique » cochée. En cas de blocage réseau, renseigne aussi les cookies `sessionid` / `tt-target-idc` (optionnels) dans les options avancées. |
@@ -243,7 +246,7 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   ├── control.html       # studio de contrôle
 │   ├── overlay.html       # overlay live 1080 × 1920
 │   ├── css/               # landing.css, control.css, overlay.css
-│   ├── js/                # pixel.js (rendu pixelisé), audio.js (sons), overlay.js, control.js, landing.js
+│   ├── js/                # pixel.js (rendu pixelisé), audio.js (sons), server-check.js (bannière si serveur absent), overlay.js, control.js, landing.js
 │   └── favicon.svg
 ├── data/                  # généré à l'exécution (ignoré par git)
 ├── render.yaml            # blueprint Render

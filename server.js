@@ -416,11 +416,62 @@ app.get('/api/sound-proxy', async (req, res) => {
 app.use('/sounds', express.static(DIRS.sounds, { maxAge: '7d', fallthrough: true }));
 
 // ── Pages & statiques ───────────────────────────────────────────────────────
+// Redirections pratiques (noms d'URL courants)
+app.get(['/studio', '/studio/', '/dashboard', '/dashboard/'], (req, res) => res.redirect(302, '/control'));
+app.get(['/live', '/live/'], (req, res) => res.redirect(302, '/overlay'));
+
 app.use(express.static(PUBLIC_DIR, { index: 'index.html', maxAge: 0 }));
 app.get(['/overlay', '/overlay/'], (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'overlay.html')));
 app.get(['/control', '/control/'], (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'control.html')));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable' }));
+
+// Page 404 conviviale (pages HTML)
+const PAGE_404 = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Page introuvable — Devine le Logo LIVE</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+    font-family: 'Segoe UI', Arial, sans-serif; color: #f6f3ff; text-align: center;
+    background: radial-gradient(800px 500px at 10% 0%, rgba(168,85,247,.35), transparent 60%),
+      radial-gradient(800px 500px at 95% 100%, rgba(255,61,154,.28), transparent 60%), #060313; }
+  .card { max-width: 580px; padding: 40px 34px; border-radius: 26px; background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .code { font-family: Impact, 'Arial Narrow', sans-serif; font-size: 96px; line-height: 1; letter-spacing: 2px;
+    background: linear-gradient(90deg, #ff4fa8, #ffd43b 50%, #35e6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h1 { font-size: 26px; margin: 10px 0; }
+  p { color: rgba(246,243,255,.68); line-height: 1.6; font-size: 15px; margin-bottom: 22px; }
+  .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  a { display: inline-flex; align-items: center; gap: 6px; padding: 12px 20px; border-radius: 13px; font-weight: 800;
+    font-size: 14px; text-decoration: none; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
+  a.primary { background: linear-gradient(135deg, #ff3d9a, #a855f7); border-color: transparent; }
+  code { background: rgba(255,255,255,.1); padding: 1px 6px; border-radius: 6px; font-size: .92em; }
+  small { display: block; margin-top: 18px; color: rgba(246,243,255,.42); font-size: 12.5px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="code">404</div>
+    <h1>Oups, cette page n'existe pas…</h1>
+    <p>Le lien que tu as suivi est peut-être erroné, ou la page a été déplacée. Le jeu se pilote depuis le studio et s'affiche dans l'overlay.</p>
+    <div class="btns">
+      <a class="primary" href="/control">🎛️ Ouvrir le studio</a>
+      <a href="/overlay">📺 Ouvrir l'overlay</a>
+      <a href="/">🏠 Accueil</a>
+    </div>
+    <small>Astuce : si tu as ouvert le fichier index.html directement dans ton navigateur, lance plutôt <code>npm start</code> dans le dossier du projet puis ouvre <code>http://localhost:3000</code>.</small>
+  </div>
+</body>
+</html>`;
+
+app.use((req, res) => {
+  if (req.method !== 'GET') return res.status(404).json({ error: 'Route introuvable' });
+  res.status(404).type('html').send(PAGE_404);
+});
 
 // Gestion des erreurs (upload, JSON, etc.)
 app.use((err, req, res, next) => {

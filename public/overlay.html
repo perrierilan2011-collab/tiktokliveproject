@@ -4,11 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Devine le Logo — Overlay LIVE</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/overlay.css" />
+  <script>
+    (function () {
+      var file = location.protocol === 'file:';
+      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? 'css/overlay.css' : '/css/overlay.css') + '" />');
+    })();
+  </script>
 </head>
 <body>
   <div id="stage" class="stage bg-gradient">
@@ -50,7 +55,7 @@
         <div class="logo-tile">
           <canvas id="logoScreen" width="720" height="720"></canvas>
           <div class="scanlines" id="scanlines"></div>
-          <div class="overlay-state" id="idleOverlay">
+          <div class="overlay-state show" id="idleOverlay">
             <div class="idle-q">?</div>
             <div class="idle-txt">En attente du prochain logo…</div>
           </div>
@@ -125,8 +130,12 @@
     <div class="conn-badge" id="connBadge" hidden>Connexion à l'overlay…</div>
   </div>
 
-  <script src="/js/pixel.js"></script>
-  <script src="/js/audio.js"></script>
-  <script src="/js/overlay.js"></script>
+  <script>
+    (function () {
+      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var files = ['server-check', 'pixel', 'audio', 'overlay'];
+      for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
+    })();
+  </script>
 </body>
 </html>

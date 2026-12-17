@@ -9,8 +9,18 @@
   const nf = new Intl.NumberFormat('fr-FR');
   const fmtNum = (n) => String(Math.round(Number(n) * 100) / 100).replace('.', ',');
 
-  const overlayUrl = location.origin + '/overlay';
+  const isFileMode = location.protocol === 'file:';
+  const overlayUrl = (isFileMode && window.ServerCheck ? window.ServerCheck.localBase : location.origin) + '/overlay';
   $('overlayUrlInput').value = overlayUrl;
+
+  // Si la page n'est pas servie par le serveur Node (fichier ouvert directement, Live Server…),
+  // on affiche une bannière d'aide et on protège les liens internes.
+  if (window.ServerCheck) {
+    window.ServerCheck.guardLinks();
+    window.ServerCheck.check().then(info => {
+      if (!info.ok) window.ServerCheck.showBanner();
+    });
+  }
 
   // ── Toasts ────────────────────────────────────────────────────────────────
   function toast(message, type) {
@@ -354,10 +364,14 @@
 
   // ── Connexion WebSocket ───────────────────────────────────────────────────
   function connectWS() {
+    if (isFileMode) return; // fichier ouvert directement : pas de serveur, la bannière explique quoi faire
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=control`); }
     catch { setTimeout(connectWS, 1500); return; }
 
+    ws.onopen = () => {
+      if (window.ServerCheck) window.ServerCheck.hideBanner();
+    };
     ws.onmessage = (msg) => {
       let data;
       try { data = JSON.parse(msg.data); } catch { return; }

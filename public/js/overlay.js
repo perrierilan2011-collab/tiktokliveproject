@@ -448,12 +448,14 @@
 
   // ── WebSocket ─────────────────────────────────────────────────────────────
   function connectWS() {
+    if (location.protocol === 'file:') return; // page ouverte sans serveur : la bannière d'aide s'affiche
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=overlay`); }
     catch (err) { setTimeout(connectWS, 1500); return; }
 
     ws.onopen = () => {
       connBadge.hidden = true;
+      if (window.ServerCheck) window.ServerCheck.hideBanner();
     };
     ws.onmessage = (msg) => {
       let data;
@@ -479,6 +481,13 @@
       try { ws.send(JSON.stringify({ type: 'ping' })); } catch { /* ignore */ }
     }
   }, 25000);
+
+  // Page ouverte sans le serveur Node (Live Server, aperçu statique, file://) : on prévient l'utilisateur.
+  if (window.ServerCheck) {
+    window.ServerCheck.check().then(info => {
+      if (!info.ok && !state) window.ServerCheck.showBanner();
+    });
+  }
 
   connectWS();
 })();

@@ -3,9 +3,19 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const isFileMode = location.protocol === 'file:';
+
+  // ── Vérification du serveur : évite les liens morts si la page est ouverte
+  //    sans « npm start » (fichier index.html en file://, Live Server, aperçu statique)
+  if (window.ServerCheck) {
+    window.ServerCheck.guardLinks();
+    window.ServerCheck.check().then(info => {
+      if (!info.ok) window.ServerCheck.showBanner();
+    });
+  }
 
   // ── Lien overlay ──────────────────────────────────────────────────────────
-  const overlayUrl = location.origin + '/overlay';
+  const overlayUrl = (isFileMode ? 'http://localhost:3000' : location.origin) + '/overlay';
   const urlInput = $('lpOverlayUrl');
   if (urlInput) urlInput.value = overlayUrl;
 
@@ -64,6 +74,7 @@
 
   async function startDemo() {
     try {
+      if (isFileMode) throw new Error('file');
       await renderer.load('/api/logo-image/b-netflix');
     } catch {
       renderer.img = makeFallback();

@@ -4,11 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Devine le Logo — Studio de contrôle</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/control.css" />
+  <script>
+    (function () {
+      var file = location.protocol === 'file:';
+      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? 'css/control.css' : '/css/control.css') + '" />');
+    })();
+  </script>
 </head>
 <body>
   <!-- Barre supérieure -->
@@ -357,8 +362,12 @@
 
   <div class="toasts" id="toasts"></div>
 
-  <script src="/js/pixel.js"></script>
-  <script src="/js/audio.js"></script>
-  <script src="/js/control.js"></script>
+  <script>
+    (function () {
+      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var files = ['server-check', 'pixel', 'audio', 'control'];
+      for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
+    })();
+  </script>
 </body>
 </html>
