@@ -23,7 +23,6 @@
   "license": "MIT",
   "dependencies": {
     "express": "^4.21.2",
-    "ioredis": "^5.11.1",
     "multer": "^2.0.2",
     "simple-icons": "^15.0.0",
     "tiktok-live-connector": "^2.6.0",

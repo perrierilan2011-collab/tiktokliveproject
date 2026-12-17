@@ -14,20 +14,5 @@
       "maxDuration": 300,
       "includeFiles": "public/**"
     }
-  },
-  "daemons": {
-    "engine": {
-      "root": "daemon/",
-      "entrypoint": "Dockerfile",
-      "instances": {
-        "iad1": 1
-      },
-      "resources": {
-        "requests": {
-          "memory": "1Gi"
-        }
-      },
-      "terminationGracePeriodSeconds": 25
-    }
   }
 }
