@@ -62,7 +62,7 @@ Le studio et l'overlay parlent uniquement à la fonction Vercel : le daemon n'a 
 
 1. **Pousse le dépôt sur GitHub** (branche `main`). C'est déjà fait pour ce projet.
 2. Sur [vercel.com](https://vercel.com/) : **Add New… → Project**, importe le dépôt GitHub, laisse la **racine du projet** à la racine du dépôt et le framework **Express** (détecté automatiquement). Déploie.
-3. Dans le projet Vercel : onglet **Storage** (ou **Marketplace**) → **Upstash for Redis** → installe l'offre gratuite, crée la base et **connecte-la au projet**. Les variables `REDIS_URL` et `KV_URL` sont ajoutées automatiquement (les variables REST seules ne suffisent pas au daemon).
+3. Dans le projet Vercel : onglet **Storage** (ou **Marketplace**) → **Upstash for Redis** → installe l'offre gratuite, crée la base et **connecte-la au projet** (le « Connection Name » par défaut, ex. `STORAGE`, préfixe les variables en `STORAGE_REDIS_URL` / `STORAGE_KV_URL`, ce que le code gère automatiquement). Les variables TCP `REDIS_URL` et `KV_URL` sont ajoutées automatiquement (les variables REST seules ne suffisent pas au daemon).
 4. **Redéploie en Production** (`Deployments` → `…` → `Redeploy`, ou un nouveau commit). C'est obligatoire : les variables Redis ne sont prises en compte qu'au déploiement suivant, et **les daemons ne tournent qu'en production** (pas en preview, pas avec `vercel dev`).
 5. Ouvre `https://ton-projet.vercel.app/control` : la page doit afficher le studio, le premier logo et la pastille « TikTok déconnecté » sans bandeau d'erreur.
 6. Lance ton live TikTok, puis dans le studio : saisis ton **pseudo sans le @**, clique sur **Connecter**. Le chat et les cadeaux arrivent dans le jeu. Le daemon se reconnecte automatiquement au live après un redémarrage/redéploiement (réglage « Reconnexion automatique »).
@@ -85,7 +85,7 @@ Le studio et l'overlay parlent uniquement à la fonction Vercel : le daemon n'a 
 
 | Variable | Défaut | Description |
 | --- | --- | --- |
-| `REDIS_URL` ou `KV_URL` | — | **Obligatoire sur Vercel.** URL TCP Redis (`rediss://…`) fournie par l'intégration Upstash for Redis. Les variables REST seules ne suffisent pas. |
+| `REDIS_URL` ou `KV_URL` | — | **Obligatoire sur Vercel.** URL TCP Redis (`rediss://…`) fournie par l'intégration Upstash for Redis. Si tu donnes un **Connection Name** dans le dialogue Vercel (ex. `STORAGE`), les variables sont préfixées (`STORAGE_REDIS_URL`, `STORAGE_KV_URL`…) : c'est géré automatiquement. Les variables REST seules ne suffisent pas. |
 | `PORT` | `3000` | Port d'écoute HTTP/WebSocket (local et Docker). |
 | `NO_PREWARM` | — | `1` pour désactiver le préchauffage des logos au démarrage. |
 | `DATA_DIR` | `data/` (local) / `$TMPDIR/dtl-data` (Vercel) | Dossier des fichiers temporaires/caches. La persistance réelle sur Vercel est Redis. |

@@ -3,11 +3,33 @@
 const Redis = require('ioredis');
 const { KEYS } = require('./redis-keys');
 
+// L'intégration Vercel / Upstash préfixe les variables avec le « Connection
+// Name » choisi dans le tableau de bord (ex. STORAGE_KV_URL, STORAGE_KV_REST_API_URL).
+// On accepte donc les noms exacts ET les variantes préfixées.
+const TCP_SUFFIXES = ['REDIS_URL', 'KV_URL', 'UPSTASH_REDIS_URL', 'UPSTASH_REDIS_TCP_URL'];
+const REST_URL_SUFFIXES = ['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL', 'REDIS_REST_URL'];
+const REST_TOKEN_SUFFIXES = ['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN', 'REDIS_REST_TOKEN'];
+
+/** Clés d'environnement correspondant aux suffixes, noms exacts d'abord. */
+function matchingEnvKeys(env, suffixes) {
+  const keys = Object.keys(env || {});
+  const exact = [];
+  const prefixed = [];
+  for (const suffix of suffixes) {
+    if (Object.prototype.hasOwnProperty.call(env, suffix)) exact.push(suffix);
+    for (const key of keys) {
+      if (key.endsWith('_' + suffix) && !exact.includes(key) && !prefixed.includes(key)) {
+        prefixed.push(key);
+      }
+    }
+  }
+  return [...exact, ...prefixed];
+}
+
 /** URL TCP Redis fournie par l'intégration Upstash / Vercel Marketplace. */
 function getRedisUrl(env = process.env) {
-  const names = ['REDIS_URL', 'KV_URL', 'UPSTASH_REDIS_URL', 'UPSTASH_REDIS_TCP_URL'];
-  for (const name of names) {
-    const v = String(env[name] || '').trim();
+  for (const key of matchingEnvKeys(env, TCP_SUFFIXES)) {
+    const v = String(env[key] || '').trim();
     if (v && /^rediss?:\/\//i.test(v)) return v;
   }
   return '';
@@ -20,8 +42,11 @@ function hasRedisConfig(env = process.env) {
 /** Indique si seules les variables REST Upstash sont présentes (sans URL TCP). */
 function hasRestOnlyConfig(env = process.env) {
   if (hasRedisConfig(env)) return false;
-  return !!(String(env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL || '').trim() &&
-    String(env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN || '').trim());
+  const hasUrl = matchingEnvKeys(env, REST_URL_SUFFIXES)
+    .some(key => !!String(env[key] || '').trim());
+  const hasToken = matchingEnvKeys(env, REST_TOKEN_SUFFIXES)
+    .some(key => !!String(env[key] || '').trim());
+  return hasUrl && hasToken;
 }
 
 /**
@@ -59,4 +84,7 @@ function createRedisClient(opts = {}) {
   return client;
 }
 
-module.exports = { Redis, KEYS, getRedisUrl, hasRedisConfig, hasRestOnlyConfig, createRedisClient };
+module.exports = {
+  Redis, KEYS, getRedisUrl, hasRedisConfig, hasRestOnlyConfig, createRedisClient,
+  matchingEnvKeys, TCP_SUFFIXES, REST_URL_SUFFIXES, REST_TOKEN_SUFFIXES,
+};

@@ -44,7 +44,7 @@ function configProblem() {
   if (hasRestOnlyConfig()) {
     return {
       code: 'rest-only',
-      message: "Variables Redis incomplètes : seules les clés REST Upstash sont présentes. Il faut l'URL TCP Redis (REDIS_URL ou KV_URL) fournie par l'intégration Upstash for Redis de Vercel.",
+      message: "Variables Redis incomplètes : seules les clés REST Upstash sont présentes. Il faut l'URL TCP Redis (REDIS_URL ou KV_URL, ou leur variante préfixée par le nom de connexion, ex. STORAGE_REDIS_URL) fournie par l'intégration Upstash for Redis de Vercel.",
     };
   }
   return {

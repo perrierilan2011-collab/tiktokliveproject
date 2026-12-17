@@ -110,7 +110,7 @@
           '<div style="' + titleStyle + '">Stockage Redis manquant sur ce déploiement Vercel</div>' +
           '<div>Sur Vercel, l\'état du jeu est partagé via <b>Upstash for Redis</b>. Dans le tableau de bord Vercel : ' +
           'onglet <b>Storage</b> (ou Marketplace) → ajoute <b>Upstash for Redis</b> (offre gratuite) au projet, ' +
-          'vérifie que les variables <code style="' + codeStyle + '">REDIS_URL</code> / <code style="' + codeStyle + '">KV_URL</code> ' +
+          'vérifie que les variables <code style="' + codeStyle + '">REDIS_URL</code> / <code style="' + codeStyle + '">KV_URL</code> (ou leur variante préfixée par le nom de connexion, ex. <code style="' + codeStyle + '">STORAGE_REDIS_URL</code>) ' +
           'sont bien disponibles en <b>Production</b>, puis <b>redéploie en production</b>.</div>' +
           '</div>',
         buttons:
@@ -127,7 +127,7 @@
           '<div>' +
           '<div style="' + titleStyle + '">Connexion à Redis impossible</div>' +
           '<div>L\'intégration Redis est présente mais la base ne répond pas. Vérifie qu\'elle n\'est pas suspendue ' +
-          '(quota gratuit atteint) et que les variables <code style="' + codeStyle + '">REDIS_URL</code> / <code style="' + codeStyle + '">KV_URL</code> ' +
+          '(quota gratuit atteint) et que les variables <code style="' + codeStyle + '">REDIS_URL</code> / <code style="' + codeStyle + '">KV_URL</code> (ou leur variante préfixée, ex. <code style="' + codeStyle + '">STORAGE_REDIS_URL</code>) ' +
           'sont valides, puis redéploie en production.' + err.replace(/</g, '&lt;') + '</div>' +
           '</div>',
         buttons:

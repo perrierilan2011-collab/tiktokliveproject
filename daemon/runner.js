@@ -59,9 +59,9 @@ async function main() {
   const redisUrl = getRedisUrl();
   if (!redisUrl) {
     if (hasRestOnlyConfig()) {
-      console.error('[daemon] Seules les variables REST Upstash sont présentes. Il faut l’URL TCP Redis (REDIS_URL ou KV_URL) pour le daemon.');
+      console.error('[daemon] Seules les variables REST Upstash sont présentes. Il faut l’URL TCP Redis (REDIS_URL ou KV_URL, ou leur variante préfixée, ex. STORAGE_REDIS_URL) pour le daemon.');
     } else {
-      console.error('[daemon] REDIS_URL / KV_URL manquant. Ajoute l’intégration Upstash for Redis à ton projet Vercel.');
+      console.error('[daemon] REDIS_URL / KV_URL manquant (ou variante préfixée, ex. STORAGE_REDIS_URL). Ajoute l’intégration Upstash for Redis à ton projet Vercel.');
     }
     process.exit(1);
   }
