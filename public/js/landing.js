@@ -63,7 +63,8 @@
 
   function setDemoProgress(p, hintText) {
     const pct = Math.round(p * 100);
-    const start = 42;
+    // Tailles exprimées sur la base 720 px du PixelRenderer.
+    const start = 50;
     const block = Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
     renderer.draw(block);
     if (bar) bar.style.width = pct + '%';
@@ -81,8 +82,8 @@
     }
 
     if (reduceMotion) {
-      renderer.block = 14;
-      renderer.draw(14);
+      renderer.block = 17;
+      renderer.draw(17);
       if (bar) bar.style.width = '56%';
       if (hint) hint.textContent = 'Révélation 56% — 💎 les cadeaux accélèrent !';
       return;
@@ -119,7 +120,7 @@
       }
 
       const pct = Math.round(p * 100);
-      const block = Math.max(1, 1 + Math.round(41 * (1 - p)));
+      const block = Math.max(1, 1 + Math.round(49 * (1 - p)));
       if (block !== lastBlock) {
         renderer.draw(block);
         lastBlock = block;

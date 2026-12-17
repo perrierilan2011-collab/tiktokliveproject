@@ -10,6 +10,7 @@ RUN npm ci --omit=dev
 COPY server.js ./
 COPY lib ./lib
 COPY public ./public
+COPY views ./views
 
 # Les réglages, classements, sons et logos personnalisés vivent dans /app/data
 RUN mkdir -p /app/data

@@ -42,6 +42,152 @@
   const bottom = $('bottom');
   const catBadge = $('catBadge');
 
+  // ── Mise en page personnalisée + mode éditeur (iframe du studio) ──────────
+  const EDITOR = new URLSearchParams(location.search).get('editor') === '1';
+  const BLOCK_DEFS = [
+    { id: 'header', label: 'En-tête LIVE / manche' },
+    { id: 'title', label: 'Titre du jeu' },
+    { id: 'logo', label: 'Carte du logo' },
+    { id: 'winner', label: 'Bandeau gagnant / réponse' },
+    { id: 'progress', label: 'Barre de progression' },
+    { id: 'giftBoard', label: 'Classement des cadeaux' },
+    { id: 'guessBoard', label: 'Classement des devineurs' },
+    { id: 'chat', label: 'Chat LIVE' },
+  ];
+  const DEFAULT_BLOCK = { x: 0, y: 0, scale: 1, visible: true };
+  function defaultLayout() {
+    const out = {};
+    for (const def of BLOCK_DEFS) out[def.id] = { ...DEFAULT_BLOCK };
+    return out;
+  }
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+  function normalizeLayout(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const out = {};
+    for (const def of BLOCK_DEFS) {
+      const b = src[def.id] && typeof src[def.id] === 'object' ? src[def.id] : {};
+      out[def.id] = {
+        x: Math.round(clampNum(b.x, -1080, 1080, 0)),
+        y: Math.round(clampNum(b.y, -1920, 1920, 0)),
+        scale: Math.round(clampNum(b.scale, 0.4, 2, 1) * 100) / 100,
+        visible: b.visible == null ? true : !!b.visible,
+      };
+    }
+    return out;
+  }
+  const cloneLayout = (l) => JSON.parse(JSON.stringify(l || {}));
+  let layout = defaultLayout();
+  let layoutInitialized = false;
+  let layoutFromParent = false;
+  let editorDirty = false;
+  let selectedBlock = null;
+  let stageScale = 1;
+
+  function postToParent(type, payload) {
+    if (!EDITOR || window.parent === window) return;
+    try { window.parent.postMessage({ type, ...(payload || {}) }, '*'); } catch { /* ignore */ }
+  }
+
+  function applyBlockSelection(id) {
+    selectedBlock = EDITOR && id && layout[id] ? id : null;
+    document.querySelectorAll('[data-block]').forEach(el => {
+      el.classList.toggle('dtl-selected', !!selectedBlock && el.dataset.block === selectedBlock);
+    });
+  }
+
+  function applyLayout(next) {
+    layout = normalizeLayout(next);
+    for (const def of BLOCK_DEFS) {
+      const el = document.querySelector(`[data-block="${def.id}"]`);
+      if (!el) continue;
+      const b = layout[def.id];
+      el.style.translate = `${b.x}px ${b.y}px`;
+      el.style.scale = String(b.scale);
+      el.classList.toggle('dtl-hidden', !b.visible);
+    }
+    if (EDITOR) {
+      // En édition, les blocs masqués restent visibles (fantômes) et déplaçables.
+      bottom.classList.remove('hide-gift', 'hide-guess', 'hide-chat');
+    } else {
+      bottom.classList.toggle('hide-gift', !layout.giftBoard.visible);
+      bottom.classList.toggle('hide-guess', !layout.guessBoard.visible);
+      bottom.classList.toggle('hide-chat', !layout.chat.visible);
+    }
+    applyBlockSelection(selectedBlock);
+  }
+
+  if (EDITOR) {
+    document.body.classList.add('editor-mode');
+    const banner = document.createElement('div');
+    banner.className = 'editor-banner';
+    banner.textContent = 'Mode édition • Glisse les blocs';
+    document.body.appendChild(banner);
+
+    let drag = null;
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      const el = e.target && e.target.closest ? e.target.closest('[data-block]') : null;
+      if (!el) return;
+      const id = el.dataset.block;
+      if (!layout[id]) return;
+      e.preventDefault();
+      const wasDirty = editorDirty;
+      editorDirty = true;
+      const b = layout[id];
+      drag = {
+        id, el, pointerId: e.pointerId,
+        startX: e.clientX, startY: e.clientY,
+        origX: b.x, origY: b.y, moved: false, wasDirty,
+      };
+      try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      applyBlockSelection(id);
+      postToParent('dtl-select', { id });
+    });
+
+    document.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const sc = stageScale || 1;
+      const dx = (e.clientX - drag.startX) / sc;
+      const dy = (e.clientY - drag.startY) / sc;
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) drag.moved = true;
+      const b = layout[drag.id];
+      b.x = Math.round(clampNum(drag.origX + dx, -1080, 1080, 0));
+      b.y = Math.round(clampNum(drag.origY + dy, -1920, 1920, 0));
+      drag.el.style.translate = `${b.x}px ${b.y}px`;
+      if (drag.moved) postToParent('dtl-layout-preview', { layout: cloneLayout(layout) });
+    });
+
+    const endDrag = () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      try { d.el.releasePointerCapture(d.pointerId); } catch { /* ignore */ }
+      if (d.moved) postToParent('dtl-layout-change', { layout: cloneLayout(layout), final: true });
+      else editorDirty = d.wasDirty;
+    };
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent) return;
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'dtl-layout') {
+        layoutFromParent = true;
+        layoutInitialized = true;
+        editorDirty = false;
+        applyLayout(msg.layout);
+      } else if (msg.type === 'dtl-select') {
+        applyBlockSelection(msg.id);
+      }
+    });
+    postToParent('dtl-editor-ready', {});
+  }
+
   let state = null;
   let serverOffset = 0;
   let curKey = null;
@@ -66,8 +212,8 @@
 
   // ── Mise à l'échelle 1080x1920 ────────────────────────────────────────────
   function fitStage() {
-    const scale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
-    stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    stageScale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920) || 1;
+    stage.style.transform = `translate(-50%, -50%) scale(${stageScale})`;
   }
   window.addEventListener('resize', fitStage);
   fitStage();
@@ -190,15 +336,19 @@
     else sub = 'Écris ta réponse dans le chat 💬';
     if (subtitle.textContent !== sub) subtitle.textContent = sub;
 
-    // panneaux
+    // panneaux + mise en page personnalisée
     const s = st.settings || {};
-    bottom.classList.toggle('hide-gift', !s.showGiftBoard);
-    bottom.classList.toggle('hide-guess', !s.showGuessBoard);
-    bottom.classList.toggle('hide-chat', !s.showChat);
+    const incomingLayout = normalizeLayout(s.layout);
+    if (!EDITOR) {
+      applyLayout(incomingLayout);
+    } else if (!layoutInitialized || (!layoutFromParent && !editorDirty)) {
+      applyLayout(incomingLayout);
+      layoutInitialized = true;
+    }
 
     renderGiftBoard(st.giftBoard || [], st.stats || {});
     renderGuessBoard(st.guessBoard || []);
-    if (s.showChat) renderChat(st.chat || []);
+    if (layout.chat.visible || EDITOR) renderChat(st.chat || []);
 
     // événements récents (alertes cadeaux, gagnant) puis rendu de la progression
     ingestEvents(st.events);
@@ -221,7 +371,10 @@
   function computeBlock(p) {
     if (!state) return 1;
     if (state.phase === 'revealed' || p >= 0.999) return 1;
-    const start = Math.max(8, Number(state.clock && state.clock.startPixel) || 40);
+    const c = state.clock || {};
+    const start = Number.isFinite(Number(c.startBlock))
+      ? Math.max(1, Number(c.startBlock))
+      : 1 + Math.round(179 * (Math.max(0, Math.min(100, Number(c.startBlur) || 0)) / 100));
     return Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
   }
 

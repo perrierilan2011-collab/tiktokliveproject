@@ -12,8 +12,8 @@
     // Chemins relatifs si le fichier HTML est ouvert directement (file://), absolus sinon.
     (function () {
       var file = location.protocol === 'file:';
-      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
-      document.write('<link rel="stylesheet" href="' + (file ? 'css/landing.css' : '/css/landing.css') + '" />');
+      document.write('<link rel="icon" href="' + (file ? '../public/favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? '../public/css/landing.css' : '/css/landing.css') + '" />');
     })();
   </script>
 </head>
@@ -179,7 +179,7 @@
         </details>
         <details>
           <summary>Comment le chat et les cadeaux TikTok sont-ils récupérés ?</summary>
-          <p>Le serveur utilise la bibliothèque open source <code>tiktok-live-connector</code>. Tu entres simplement ton pseudo TikTok dans le studio pendant que tu es en live. Si TikTok limite les connexions, tu peux ajouter une clé API Euler Stream gratuite dans les options avancées du studio.</p>
+          <p>Le serveur utilise la bibliothèque open source <code>tiktok-live-connector</code>. Tu entres simplement ton pseudo TikTok dans le studio pendant que tu es en live. Si TikTok refuse la connexion (erreur 401 « Anonymous access ») ou limite les signatures, crée une clé API Euler Stream gratuite et colle-la dans le champ <b>Clé API Euler Stream</b> du studio.</p>
         </details>
         <details>
           <summary>Comment marcher avec MyInstant ou mes propres sons ?</summary>
@@ -214,7 +214,7 @@
 
   <script>
     (function () {
-      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
       var files = ['server-check', 'pixel', 'landing'];
       for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
     })();

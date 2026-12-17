@@ -1,9 +1,9 @@
 /* Vérifie que la page tourne bien derrière un serveur fonctionnel :
    - en local : serveur Node lancé (npm start) → /api/health répond { ok: true, mode: 'local' } ;
-   - sur Vercel : Redis configuré + joignable, et daemon « engine » en ligne.
-   Si quelque chose manque (page ouverte en file://, serveur arrêté, Redis absent,
-   daemon hors ligne…), affiche une bannière d'aide en français et empêche les liens
-   internes de tomber sur une page « n'existe pas ». */
+   - sur Vercel : même fonction Express+WebSocket, sans stockage externe.
+   Si quelque chose manque (page ouverte en file:// ou serveur arrêté), affiche une
+   bannière d'aide en français et empêche les liens internes de tomber sur une page
+   « n'existe pas ». */
 (function () {
   'use strict';
 

@@ -101,9 +101,14 @@
     if (key === 'roundDuration') return Math.round(value) + ' s';
     if (key === 'nextDelay') return Math.round(value) + ' s';
     if (key === 'boostPerDiamond') return fmtNum(value) + ' %';
-    if (key === 'startPixel') return Math.round(value) + ' px';
+    if (key === 'startBlur') return Math.round(value) + ' %';
     if (key === 'masterVolume') return Math.round(value * 100) + ' %';
     return String(value);
+  }
+  function startBlurGrid(pct) {
+    const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const block = 1 + Math.round(179 * (p / 100));
+    return Math.max(2, Math.round(720 / Math.max(1, block)));
   }
   function setSettingLabel(key, value) {
     const el = document.querySelector(`[data-val-for="${key}"]`);
@@ -112,9 +117,23 @@
       const hint = $('boostHint');
       if (hint) hint.textContent = `Un cadeau de 100 💎 ajoute ${fmtNum(Number(value) * 100)} % de révélation.`;
     }
+    if (key === 'startBlur') {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+      const hint = $('blurHint');
+      if (hint) {
+        const grid = startBlurGrid(pct);
+        if (pct <= 0) hint.textContent = '0 % : le logo est net dès le départ (aucune pixelisation).';
+        else if (pct >= 100) hint.textContent = '100 % : grille 4×4 — rendu extrême, très très pixelisé.';
+        else if (grid >= 48) hint.textContent = `Grille très fine (~${grid}×${grid} blocs) : le logo est presque net au départ.`;
+        else hint.textContent = `Grille de départ : ~${grid}×${grid} blocs. Plus le % est élevé, plus le logo est pixelisé (100 % = grille 4×4 extrême).`;
+      }
+      document.querySelectorAll('#blurPresets [data-blur]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.blur) === pct);
+      });
+    }
   }
   function syncLabelsFromState(settings) {
-    for (const key of ['roundDuration', 'nextDelay', 'boostPerDiamond', 'startPixel', 'masterVolume']) {
+    for (const key of ['roundDuration', 'nextDelay', 'boostPerDiamond', 'startBlur', 'masterVolume']) {
       setSettingLabel(key, settings[key]);
     }
   }
@@ -210,6 +229,214 @@
     });
   }
 
+  // ── Éditeur visuel de mise en page (iframe /overlay?editor=1) ─────────────
+  const BLOCK_META = [
+    { id: 'header', label: 'En-tête LIVE / manche', ico: '🔴' },
+    { id: 'title', label: 'Titre du jeu', ico: '🔤' },
+    { id: 'logo', label: 'Carte du logo', ico: '🖼️' },
+    { id: 'winner', label: 'Bandeau gagnant', ico: '🏆' },
+    { id: 'progress', label: 'Barre de progression', ico: '📊' },
+    { id: 'giftBoard', label: 'Classement cadeaux', ico: '💎' },
+    { id: 'guessBoard', label: 'Classement devineurs', ico: '⭐' },
+    { id: 'chat', label: 'Chat LIVE', ico: '💬' },
+  ];
+  function normalizeLayout(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const out = {};
+    for (const def of BLOCK_META) {
+      const b = src[def.id] && typeof src[def.id] === 'object' ? src[def.id] : {};
+      const clampN = (v, min, max, fb) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
+      };
+      out[def.id] = {
+        x: Math.round(clampN(b.x, -1080, 1080, 0)),
+        y: Math.round(clampN(b.y, -1920, 1920, 0)),
+        scale: Math.round(clampN(b.scale, 0.4, 2, 1) * 100) / 100,
+        visible: b.visible == null ? true : !!b.visible,
+      };
+    }
+    return out;
+  }
+  let editorLayout = null;
+  let layoutSelectedId = null;
+  let layoutDirty = false;
+  let layoutSaveBusy = false;
+  let layoutSaveTimer = null;
+  let layoutSavedSig = '';
+  let layoutIgnoreUntil = 0;
+
+  function layoutFrame() { return $('layoutFrame'); }
+  function postToLayoutFrame(msg) {
+    const frame = layoutFrame();
+    if (!frame || !frame.contentWindow) return;
+    try { frame.contentWindow.postMessage(msg, '*'); } catch { /* ignore */ }
+  }
+  function pushLayoutToFrame() {
+    if (!editorLayout) return;
+    postToLayoutFrame({ type: 'dtl-layout', layout: JSON.parse(JSON.stringify(editorLayout)) });
+  }
+  function scheduleLayoutSave(delay) {
+    layoutDirty = true;
+    $('layoutSaveState').textContent = 'Enregistrement…';
+    clearTimeout(layoutSaveTimer);
+    layoutSaveTimer = setTimeout(saveLayout, delay == null ? 350 : delay);
+  }
+  async function saveLayout() {
+    if (!editorLayout) return;
+    if (layoutSaveBusy) { scheduleLayoutSave(250); return; }
+    layoutSaveBusy = true;
+    const payload = JSON.parse(JSON.stringify(editorLayout));
+    try {
+      const res = await API.post('/api/settings', { layout: payload });
+      const sameAsPayload = JSON.stringify(editorLayout) === JSON.stringify(payload);
+      if (sameAsPayload && res && res.settings && res.settings.layout) {
+        layoutDirty = false;
+        editorLayout = normalizeLayout(res.settings.layout);
+        layoutSavedSig = JSON.stringify(editorLayout);
+        layoutIgnoreUntil = Date.now() + 1000;
+        $('layoutSaveState').textContent = 'Enregistré ✓';
+        renderLayoutList();
+        pushLayoutToFrame();
+      } else {
+        scheduleLayoutSave(200);
+      }
+    } catch (err) {
+      $('layoutSaveState').textContent = 'Erreur de sauvegarde';
+      toast('Mise en page non enregistrée : ' + err.message, 'err');
+    } finally {
+      layoutSaveBusy = false;
+    }
+  }
+  function syncLayoutFromState(settings) {
+    if (!settings || !settings.layout) return;
+    const incoming = normalizeLayout(settings.layout);
+    const sig = JSON.stringify(incoming);
+    if (!editorLayout) {
+      editorLayout = incoming;
+      layoutSavedSig = sig;
+      renderLayoutList();
+      pushLayoutToFrame();
+      return;
+    }
+    // Ne jamais écraser un déplacement / une sauvegarde en cours, ni un état
+    // WebSocket plus ancien que la sauvegarde qui vient d'aboutir.
+    if (layoutDirty || layoutSaveBusy) return;
+    if (Date.now() < layoutIgnoreUntil) return;
+    if (sig === layoutSavedSig || sig === JSON.stringify(editorLayout)) return;
+    editorLayout = incoming;
+    layoutSavedSig = sig;
+    renderLayoutList();
+    pushLayoutToFrame();
+  }
+  function renderLayoutList() {
+    const list = $('layoutBlockList');
+    if (!list || !editorLayout) return;
+    list.innerHTML = BLOCK_META.map(def => {
+      const b = editorLayout[def.id];
+      const selected = layoutSelectedId === def.id;
+      return `<div class="layout-item${selected ? ' selected' : ''}${b.visible ? '' : ' hidden-block'}" data-layout-block="${def.id}">
+        <span class="li-ico">${def.ico}</span>
+        <span class="li-name">${def.label}</span>
+        <span class="li-pos">x ${b.x} · y ${b.y} · ${Math.round(b.scale * 100)} %</span>
+        <button type="button" class="li-toggle${b.visible ? '' : ' off'}" data-layout-toggle="${def.id}" title="${b.visible ? 'Masquer ce bloc' : 'Afficher ce bloc'}" aria-label="${b.visible ? 'Masquer ce bloc' : 'Afficher ce bloc'}">${b.visible ? '👁' : '🚫'}</button>
+      </div>`;
+    }).join('');
+    const sel = layoutSelectedId && editorLayout[layoutSelectedId] ? layoutSelectedId : null;
+    const box = $('layoutSelected');
+    if (!sel) { box.hidden = true; return; }
+    box.hidden = false;
+    const def = BLOCK_META.find(d => d.id === sel);
+    const b = editorLayout[sel];
+    $('layoutSelName').textContent = `${def.ico} ${def.label}`;
+    $('layoutSelPos').textContent = `x ${b.x} · y ${b.y}`;
+    $('layoutScaleVal').textContent = `${Math.round(b.scale * 100)} %`;
+    const range = $('layoutScale');
+    if (document.activeElement !== range) range.value = String(b.scale);
+  }
+  function selectLayoutBlock(id, notifyFrame) {
+    layoutSelectedId = id && editorLayout && editorLayout[id] ? id : null;
+    renderLayoutList();
+    if (notifyFrame !== false) postToLayoutFrame({ type: 'dtl-select', id: layoutSelectedId });
+  }
+
+  window.addEventListener('message', (ev) => {
+    const frame = layoutFrame();
+    if (!frame || ev.source !== frame.contentWindow) return;
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'dtl-editor-ready') {
+      pushLayoutToFrame();
+      postToLayoutFrame({ type: 'dtl-select', id: layoutSelectedId });
+    } else if (msg.type === 'dtl-select') {
+      if (msg.id && editorLayout && editorLayout[msg.id] && layoutSelectedId !== msg.id) {
+        layoutSelectedId = msg.id;
+        renderLayoutList();
+        postToLayoutFrame({ type: 'dtl-select', id: layoutSelectedId });
+      }
+    } else if (msg.type === 'dtl-layout-preview' || msg.type === 'dtl-layout-change') {
+      editorLayout = normalizeLayout(msg.layout);
+      renderLayoutList();
+      if (msg.type === 'dtl-layout-change') scheduleLayoutSave(250);
+      else if (!layoutDirty) $('layoutSaveState').textContent = 'Déplacement…';
+    }
+  });
+
+  $('layoutBlockList').addEventListener('click', (e) => {
+    if (!editorLayout) return;
+    const toggle = e.target.closest('[data-layout-toggle]');
+    if (toggle) {
+      e.stopPropagation();
+      const id = toggle.dataset.layoutToggle;
+      if (!editorLayout[id]) return;
+      editorLayout[id].visible = !editorLayout[id].visible;
+      layoutSelectedId = id;
+      renderLayoutList();
+      pushLayoutToFrame();
+      scheduleLayoutSave(150);
+      return;
+    }
+    const item = e.target.closest('[data-layout-block]');
+    if (item) selectLayoutBlock(item.dataset.layoutBlock, true);
+  });
+
+  $('layoutScale').addEventListener('input', () => {
+    if (!editorLayout || !layoutSelectedId) return;
+    const v = Math.round(Number($('layoutScale').value) * 100) / 100;
+    editorLayout[layoutSelectedId].scale = Math.max(0.4, Math.min(2, v));
+    $('layoutScaleVal').textContent = `${Math.round(editorLayout[layoutSelectedId].scale * 100)} %`;
+    const item = document.querySelector(`[data-layout-block="${layoutSelectedId}"] .li-pos`);
+    if (item) {
+      const b = editorLayout[layoutSelectedId];
+      item.textContent = `x ${b.x} · y ${b.y} · ${Math.round(b.scale * 100)} %`;
+    }
+    pushLayoutToFrame();
+    scheduleLayoutSave(250);
+  });
+
+  $('layoutResetBlock').addEventListener('click', () => {
+    if (!editorLayout || !layoutSelectedId) return;
+    editorLayout[layoutSelectedId] = { x: 0, y: 0, scale: 1, visible: editorLayout[layoutSelectedId].visible };
+    renderLayoutList();
+    pushLayoutToFrame();
+    scheduleLayoutSave(150);
+  });
+
+  $('btnLayoutReset').addEventListener('click', () => {
+    if (!confirm('Réinitialiser la position, la taille et la visibilité de tous les blocs ?')) return;
+    editorLayout = normalizeLayout(null);
+    renderLayoutList();
+    pushLayoutToFrame();
+    scheduleLayoutSave(0);
+    toast('Mise en page réinitialisée.', 'ok');
+  });
+
+  $('btnLayoutRefresh').addEventListener('click', () => {
+    const frame = layoutFrame();
+    if (!frame) return;
+    frame.src = '/overlay?editor=1&t=' + Date.now();
+  });
+
   // ── Application de l'état ─────────────────────────────────────────────────
   function applyState(st) {
     state = st;
@@ -241,8 +468,15 @@
     else { btnConnect.disabled = false; btnConnect.textContent = tk.status === 'connected' ? 'Reconnecter' : 'Connecter'; }
     $('disconnectRow').hidden = !(tk.status === 'connected' || tk.status === 'connecting');
     const errBox = $('tkError');
-    if (tk.error) { errBox.hidden = false; errBox.textContent = '⚠️ ' + tk.error; }
-    else { errBox.hidden = true; errBox.textContent = ''; }
+    if (tk.error) {
+      const linked = esc(tk.error).replace(/https?:\/\/[^\s<]+/g, (url) => {
+        const clean = url.replace(/[.,;:!?)]+$/, '');
+        const tail = url.slice(clean.length);
+        return `<a href="${clean}" target="_blank" rel="noopener">${clean}</a>${tail}`;
+      });
+      errBox.hidden = false;
+      errBox.innerHTML = '⚠️ ' + linked;
+    } else { errBox.hidden = true; errBox.innerHTML = ''; }
 
     // Champs connexion
     const uInp = $('tkUsername');
@@ -323,6 +557,7 @@
     });
     syncLabelsFromState(settings);
 
+    syncLayoutFromState(settings);
     renderBoards(st);
     renderCustomLogos(st);
     syncSoundsUI(st);
@@ -350,7 +585,10 @@
   function computeBlock(p) {
     if (!state) return 1;
     if (state.phase === 'revealed' || p >= 0.999) return 1;
-    const start = Math.max(8, Number(state.clock && state.clock.startPixel) || 40);
+    const c = state.clock || {};
+    const start = Number.isFinite(Number(c.startBlock))
+      ? Math.max(1, Number(c.startBlock))
+      : 1 + Math.round(179 * (Math.max(0, Math.min(100, Number(c.startBlur) || 0)) / 100));
     return Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
   }
 
@@ -523,6 +761,24 @@
   });
 
   // ── Réglages ──────────────────────────────────────────────────────────────
+  // Raccourcis de floutage initial (met à jour le curseur puis enregistre).
+  document.querySelectorAll('#blurPresets [data-blur]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pct = Number(btn.dataset.blur);
+      if (!Number.isFinite(pct)) return;
+      const range = $('setStartBlur');
+      range.value = String(pct);
+      setSettingLabel('startBlur', pct);
+      markBusy(range);
+      clearTimeout(range._timer);
+      range._timer = setTimeout(async () => {
+        try { await API.post('/api/settings', { startBlur: pct }); }
+        catch (e) { toast(e.message, 'err'); }
+        finally { unmarkBusySoon(range, 500); }
+      }, 120);
+    });
+  });
+
   document.querySelectorAll('[data-setting]').forEach(el => {
     const key = el.dataset.setting;
     if (el.id === 'tkAutoReconnect') return;

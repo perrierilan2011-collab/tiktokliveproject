@@ -7,7 +7,7 @@ const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { store, DIRS, sanitizeSettings } = require('./lib/store');
+const { store, DIRS, sanitizeSettings, LAYOUT_BLOCKS } = require('./lib/store');
 const blobstore = require('./lib/blobstore');
 const logos = require('./lib/logos');
 const sounds = require('./lib/sounds');
@@ -24,6 +24,10 @@ const ON_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// Les pages HTML vivent dans views/ : le preset Express de Vercel inclut
+// automatiquement views/**/* dans la fonction serverless, ce qui évite les
+// pages 404 après déploiement.
+const VIEWS_DIR = path.join(__dirname, 'views');
 
 // En Vercel, le corps des requêtes est limité à 4,5 Mo par la plateforme.
 const MAX_UPLOAD_BYTES = (ON_VERCEL ? 4 : 8) * 1024 * 1024;
@@ -158,12 +162,31 @@ function persistSettings() {
 function updateSettings(patch = {}) {
   const current = store.settings;
   const next = JSON.parse(JSON.stringify(current));
-  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'boostPerDiamond', 'startPixel', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume']) {
+  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'boostPerDiamond', 'startBlur', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume']) {
     if (patch[k] !== undefined) next[k] = patch[k];
   }
+  if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
   if (patch.tiktok && typeof patch.tiktok === 'object') {
     for (const k of ['apiKey', 'sessionId', 'ttTargetIdc', 'autoReconnect']) {
       if (patch.tiktok[k] !== undefined) next.tiktok[k] = patch.tiktok[k];
+    }
+  }
+  // Mise en page : fusion bloc par bloc pour accepter les mises à jour partielles.
+  if (patch.layout && typeof patch.layout === 'object') {
+    next.layout = next.layout && typeof next.layout === 'object' ? next.layout : {};
+    for (const id of LAYOUT_BLOCKS) {
+      if (patch.layout[id] && typeof patch.layout[id] === 'object') {
+        next.layout[id] = { ...(next.layout[id] || {}), ...patch.layout[id] };
+      }
+    }
+  }
+  // Les interrupteurs d'affichage historiques restent synchronisés avec la
+  // visibilité des blocs de la mise en page.
+  const syncMap = { showChat: 'chat', showGiftBoard: 'giftBoard', showGuessBoard: 'guessBoard' };
+  for (const [settingKey, blockId] of Object.entries(syncMap)) {
+    if (patch[settingKey] !== undefined) {
+      next.layout = next.layout && typeof next.layout === 'object' ? next.layout : {};
+      next.layout[blockId] = { ...(next.layout[blockId] || {}), visible: !!patch[settingKey] };
     }
   }
   store.settings = sanitizeSettings(next);
@@ -178,9 +201,10 @@ function updateSettings(patch = {}) {
 function publicSettings(settings) {
   return {
     roundDuration: settings.roundDuration, nextDelay: settings.nextDelay, autoNext: settings.autoNext,
-    boostPerDiamond: settings.boostPerDiamond, startPixel: settings.startPixel,
+    boostPerDiamond: settings.boostPerDiamond, startBlur: settings.startBlur,
     showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
     background: settings.background, masterVolume: settings.masterVolume,
+    layout: settings.layout, username: settings.username,
   };
 }
 
@@ -477,9 +501,22 @@ app.get('/sounds/:file', asyncRoute(async (req, res) => {
 app.get(['/studio', '/studio/', '/dashboard', '/dashboard/'], (req, res) => res.redirect(302, '/control'));
 app.get(['/live', '/live/'], (req, res) => res.redirect(302, '/overlay'));
 
-app.use(express.static(PUBLIC_DIR, { index: 'index.html', maxAge: 0 }));
-app.get(['/overlay', '/overlay/'], (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'overlay.html')));
-app.get(['/control', '/control/'], (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'control.html')));
+function sendPage(file) {
+  return (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(VIEWS_DIR, file), err => {
+      if (err && !res.headersSent) {
+        console.error('[pages] impossible de servir', file, err.message);
+        res.status(500).type('html').send(PAGE_404);
+      }
+    });
+  };
+}
+
+app.use(express.static(PUBLIC_DIR, { index: false, maxAge: 0 }));
+app.get(['/', '/index.html'], sendPage('index.html'));
+app.get(['/overlay', '/overlay/'], sendPage('overlay.html'));
+app.get(['/control', '/control/'], sendPage('control.html'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable' }));
 

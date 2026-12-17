@@ -527,4 +527,53 @@ html, body {
 /* Ecran de chargement initial */
 .stage.booting .panel, .stage.booting .logo-card { opacity: 0.85; }
 
+/* ---------- Mise en page personnalisée (éditeur visuel) ---------- */
+/* Les blocs utilisent translate / scale (propriétés individuelles) pour se
+   déplacer sans casser les animations transform existantes (cardWin, etc.). */
+body:not(.editor-mode) [data-block].dtl-hidden { display: none !important; }
+
+body.editor-mode [data-block] {
+  pointer-events: auto !important;
+  cursor: grab;
+  outline: 2px dashed rgba(53, 230, 255, 0.55);
+  outline-offset: 5px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: none !important;
+}
+body.editor-mode [data-block]:hover { outline-color: rgba(255, 255, 255, 0.88); }
+body.editor-mode [data-block].dtl-selected {
+  outline: 3px solid #35e6ff;
+  outline-offset: 6px;
+  cursor: grabbing;
+}
+body.editor-mode [data-block].dtl-hidden { opacity: 0.3 !important; filter: grayscale(1); }
+body.editor-mode [data-block].dtl-hidden.dtl-selected { outline-color: #ffd43b; }
+body.editor-mode .gift-alert-layer,
+body.editor-mode .screen-flash,
+body.editor-mode #confetti { display: none !important; }
+body.editor-mode .logo-card { animation: none !important; transition: none !important; }
+body.editor-mode .winner-banner { transition: none !important; opacity: 1 !important; transform: translateX(-50%) !important; }
+body.editor-mode .card-sheen { display: none; }
+
+.editor-banner {
+  display: none;
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 999;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(7, 4, 20, 0.86);
+  border: 1px solid rgba(53, 230, 255, 0.45);
+  color: #9df3ff;
+  font: 800 11px/1.3 var(--font-body);
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+body.editor-mode .editor-banner { display: block; }
+
 

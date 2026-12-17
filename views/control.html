@@ -10,8 +10,8 @@
   <script>
     (function () {
       var file = location.protocol === 'file:';
-      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
-      document.write('<link rel="stylesheet" href="' + (file ? 'css/control.css' : '/css/control.css') + '" />');
+      document.write('<link rel="icon" href="' + (file ? '../public/favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? '../public/css/control.css' : '/css/control.css') + '" />');
     })();
   </script>
 </head>
@@ -109,10 +109,16 @@
               <input type="range" id="setBoost" data-setting="boostPerDiamond" min="0" max="2" step="0.05" />
               <div class="hint" id="boostHint">Un cadeau de 100 💎 ajoute 25 % de révélation.</div>
             </div>
-            <div class="field">
-              <div class="field-head"><label for="setStartPixel">Pixelisation de départ</label><span class="val" data-val-for="startPixel">40 px</span></div>
-              <input type="range" id="setStartPixel" data-setting="startPixel" min="10" max="80" step="2" />
-              <div class="hint">Plus c'est élevé, plus le logo est difficile à deviner au début.</div>
+            <div class="field field-wide">
+              <div class="field-head"><label for="setStartBlur">Floutage / pixelisation de départ</label><span class="val" data-val-for="startBlur">50 %</span></div>
+              <input type="range" id="setStartBlur" data-setting="startBlur" min="0" max="100" step="1" />
+              <div class="blur-presets" id="blurPresets">
+                <button type="button" class="chip" data-blur="25">Léger · 25 %</button>
+                <button type="button" class="chip" data-blur="50">Moyen · 50 %</button>
+                <button type="button" class="chip" data-blur="75">Fort · 75 %</button>
+                <button type="button" class="chip" data-blur="100">Extrême · 100 %</button>
+              </div>
+              <div class="hint" id="blurHint">Grille de départ : ~8×8 blocs. Plus le % est élevé, plus le logo est pixelisé (100 % = grille 4×4 extrême).</div>
             </div>
           </div>
           <div class="toggles">
@@ -127,6 +133,44 @@
               <option value="gradient">Dégradé néon (recommandé pour un écran complet)</option>
               <option value="transparent">Transparent (à superposer sur ta caméra dans OBS)</option>
             </select>
+          </div>
+        </section>
+
+        <!-- Éditeur visuel de mise en page -->
+        <section class="card layout-card" id="layoutCard">
+          <div class="card-head">
+            <h2>🎨 Mise en page du live</h2>
+            <span class="tag soft" id="layoutSaveState">Synchronisé</span>
+          </div>
+          <div class="hint mb">Glisse directement les blocs dans l'aperçu avec la souris pour les déplacer sur l'overlay. Clique sur un bloc (ou dans la liste) pour le sélectionner, le masquer ou changer sa taille. Tout est enregistré automatiquement.</div>
+          <div class="layout-editor">
+            <div class="layout-frame-wrap">
+              <div class="layout-frame">
+                <iframe id="layoutFrame" src="/overlay?editor=1" title="Éditeur visuel de l'overlay" loading="lazy"></iframe>
+              </div>
+              <div class="layout-frame-note">Aperçu live 1080 × 1920 — glisse les blocs ✋</div>
+            </div>
+            <div class="layout-side">
+              <div class="layout-list" id="layoutBlockList"></div>
+              <div class="layout-selected" id="layoutSelected" hidden>
+                <div class="layout-selected-head">
+                  <strong id="layoutSelName">Bloc</strong>
+                  <span class="layout-pos" id="layoutSelPos">x 0 · y 0</span>
+                </div>
+                <div class="field-head">
+                  <label for="layoutScale">Taille du bloc</label>
+                  <span class="val" id="layoutScaleVal">100 %</span>
+                </div>
+                <input type="range" id="layoutScale" min="0.4" max="2" step="0.05" />
+                <div class="layout-selected-actions">
+                  <button class="btn tiny ghost" id="layoutResetBlock" type="button">↺ Recentrer ce bloc</button>
+                </div>
+              </div>
+              <div class="layout-actions">
+                <button class="btn tiny ghost" id="btnLayoutReset" type="button">↺ Tout réinitialiser</button>
+                <button class="btn tiny accent" id="btnLayoutRefresh" type="button">🔄 Rafraîchir l'aperçu</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -203,16 +247,22 @@
               <button class="btn primary" type="submit" id="btnConnect">Connecter</button>
             </div>
             <div class="hint">Lance ton live TikTok, puis connecte-toi : le chat et les cadeaux arrivent automatiquement dans le jeu.</div>
+            <div class="tk-key-box">
+              <label for="tkApiKey">Clé API Euler Stream <span class="tk-free">gratuite</span></label>
+              <input id="tkApiKey" type="password" placeholder="Colle ta clé API gratuite…" spellcheck="false" autocomplete="off" />
+              <div class="hint">
+                TikTok refuse souvent les connexions anonymes (erreur 401 « Anonymous access »), surtout depuis Vercel.
+                Crée ta clé gratuite sur <a href="https://www.eulerstream.com/" target="_blank" rel="noopener">eulerstream.com</a>, colle-la ici puis reconnecte-toi. Elle est enregistrée sur ton serveur.
+              </div>
+            </div>
             <details class="advanced">
               <summary>Options avancées (dépannage)</summary>
-              <label for="tkApiKey">Clé API Euler Stream (optionnelle, gratuite)</label>
-              <input id="tkApiKey" type="password" placeholder="Clé API…" />
               <label for="tkSessionId">Cookie <code>sessionid</code> (optionnel)</label>
               <input id="tkSessionId" type="password" placeholder="sessionid…" />
               <label for="tkTargetIdc">Cookie <code>tt-target-idc</code> (optionnel)</label>
               <input id="tkTargetIdc" placeholder="ex : useast1a" />
               <label class="check"><input type="checkbox" id="tkAutoReconnect" checked /> Reconnexion automatique</label>
-              <div class="hint">Ces informations restent sur ton serveur. La clé API peut aider si TikTok limite les signatures.</div>
+              <div class="hint">Ces informations restent sur ton serveur. Utile si ton live est privé ou limité par TikTok.</div>
             </details>
           </form>
           <div class="btn-row" id="disconnectRow" hidden>
@@ -364,7 +414,7 @@
 
   <script>
     (function () {
-      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
       var files = ['server-check', 'pixel', 'audio', 'control'];
       for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
     })();

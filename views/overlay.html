@@ -10,8 +10,8 @@
   <script>
     (function () {
       var file = location.protocol === 'file:';
-      document.write('<link rel="icon" href="' + (file ? 'favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
-      document.write('<link rel="stylesheet" href="' + (file ? 'css/overlay.css' : '/css/overlay.css') + '" />');
+      document.write('<link rel="icon" href="' + (file ? '../public/favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? '../public/css/overlay.css' : '/css/overlay.css') + '" />');
     })();
   </script>
 </head>
@@ -27,7 +27,7 @@
     </div>
 
     <!-- En-tête -->
-    <header class="top">
+    <header class="top" data-block="header">
       <div class="live-pill">
         <span class="live-dot"></span>
         <span class="live-txt">LIVE</span>
@@ -41,19 +41,19 @@
     </header>
 
     <!-- Titre -->
-    <div class="title-wrap">
+    <div class="title-wrap" data-block="title">
       <h1 class="title">DEVINE LE <span class="grad">LOGO</span></h1>
       <p class="subtitle" id="subtitle">Écris ta réponse dans le chat 💬</p>
     </div>
 
     <!-- Zone logo -->
     <main class="logo-zone">
-      <div class="logo-card" id="logoCard">
+      <div class="logo-card" id="logoCard" data-block="logo">
         <div class="card-sheen"></div>
         <div class="card-badge badge-left">LOGO <span id="cardRound">#1</span></div>
         <div class="card-badge badge-right" id="catBadge">🎯 DIVERS</div>
         <div class="logo-tile">
-          <canvas id="logoScreen" width="720" height="720"></canvas>
+          <canvas id="logoScreen" width="1440" height="1440"></canvas>
           <div class="scanlines" id="scanlines"></div>
           <div class="overlay-state show" id="idleOverlay">
             <div class="idle-q">?</div>
@@ -71,7 +71,7 @@
       </div>
 
       <!-- Bannière gagnant / réponse -->
-      <div class="winner-banner" id="winnerBanner">
+      <div class="winner-banner" id="winnerBanner" data-block="winner">
         <div class="winner-ico" id="winnerIco">🏆</div>
         <div class="winner-txt">
           <div class="winner-title" id="winnerTitle">BRAVO !</div>
@@ -80,7 +80,7 @@
       </div>
 
       <!-- Progression -->
-      <div class="progress-wrap">
+      <div class="progress-wrap" data-block="progress">
         <div class="progress-head">
           <span class="progress-label" id="progressLabel">RÉVÉLATION</span>
           <span class="progress-pct" id="progressPct">0%</span>
@@ -94,7 +94,7 @@
 
     <!-- Bas : classements + chat -->
     <section class="bottom" id="bottom">
-      <div class="panel gift-panel" id="giftPanel">
+      <div class="panel gift-panel" id="giftPanel" data-block="giftBoard">
         <div class="panel-head">
           <span class="panel-title"><span class="ico">🏆</span> TOP CADEAUX</span>
           <span class="panel-sub" id="giftTotal"></span>
@@ -104,7 +104,7 @@
       </div>
 
       <div class="side-col">
-        <div class="panel guess-panel" id="guessPanel">
+        <div class="panel guess-panel" id="guessPanel" data-block="guessBoard">
           <div class="panel-head">
             <span class="panel-title"><span class="ico">⭐</span> DEVINEURS</span>
           </div>
@@ -112,7 +112,7 @@
           <div class="empty-list small" id="guessEmpty">Personne n'a encore trouvé…</div>
         </div>
 
-        <div class="panel chat-panel" id="chatPanel">
+        <div class="panel chat-panel" id="chatPanel" data-block="chat">
           <div class="panel-head">
             <span class="panel-title"><span class="ico">💬</span> CHAT LIVE</span>
           </div>
@@ -132,7 +132,7 @@
 
   <script>
     (function () {
-      var rel = location.protocol === 'file:' ? 'js/' : '/js/';
+      var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
       var files = ['server-check', 'pixel', 'audio', 'overlay'];
       for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
     })();

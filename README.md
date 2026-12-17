@@ -11,12 +11,13 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 ## ✨ Fonctionnalités
 
 - **Chat TikTok LIVE connecté** : le serveur se connecte au live de ton pseudo (`tiktok-live-connector`) et lit les messages en temps réel. Les bonnes réponses sont détectées automatiquement (majuscules, accents, ponctuation, alias et réponses alternatives acceptés).
-- **Dé-pixelisation progressive** : le logo démarre très pixelisé (rendu pixel art via canvas, sans flou) puis devient net petit à petit. Durée, pixelisation de départ, délai entre les logos et enchaînement automatique sont réglables.
+- **Dé-pixelisation progressive** : le logo démarre plus ou moins pixelisé selon un **pourcentage de floutage initial (0–100 %)** puis devient net petit à petit. À 50 % le logo démarre en grille ~8×8 ; à 100 % en grille **4×4** (très très pixelisé, quasi impossible à deviner). Durée, floutage de départ, délai entre les logos et enchaînement automatique sont réglages dans le studio (avec raccourcis 25 / 50 / 75 / 100 %).
 - **Cadeaux & alertes sons** : chaque cadeau déclenche une alerte animée (couleur, halo, confettis selon le palier) et un son. 4 paliers : petit (1–9 💎), moyen (10–49 💎), gros (50–199 💎), légendaire (200 💎 et +). Les cadeaux font aussi avancer la révélation (bonus par diamant réglable).
 - **Classements en direct** : Top cadeaux (diamants) et Top devineurs (points) affichés sur l'overlay et dans le studio.
 - **Sons personnalisables** : sons synthétisés inclus (Web Audio), ou **lien MyInstant** (page ou `.mp3` direct, résolu automatiquement), ou **upload de fichier audio** (mp3, wav, ogg, m4a, aac, flac, webm — 8 Mo max en local, 4 Mo max sur Vercel) par palier et pour la bonne réponse.
 - **Logos à l'infini** : **322 marques** incluses (170 avec logo vectoriel Simple Icons, les autres via favicon Google / icône du site, avec placeholder de secours), tirage aléatoire **sans répétition**, et **logos personnalisés illimités** (image fichier ou URL + réponses acceptées).
-- **Overlay 1080 × 1920** : header LIVE, carte logo, barre de révélation, bannière gagnant, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
+- **Overlay 1080 × 1920 très net** : header LIVE, carte logo, barre de révélation, bannière gagnant, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Le canvas du logo est rendu en **1440 × 1440** (logos vectoriels Simple Icons en grand format, icônes de site haute résolution privilégiées) pour une image bien plus nette dans TikTok LIVE Studio. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
+- **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau gagnant, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. Les positions sont enregistrées automatiquement et appliquées en direct.
 - **Studio de contrôle** : connexion TikTok, aperçu du logo en cours **avec la réponse** (visible par toi seul), boutons Nouveau logo / Révéler / Pause, réglages, sons, classements, **simulateur** (faux cadeaux, faux messages, bouton « envoyer la bonne réponse ») pour tout tester sans être en live.
 - **Page d'accueil** vitrine avec démo animée et guide de lancement.
 
@@ -55,6 +56,7 @@ L'application est **prête à déployer telle quelle**, sans Upstash, sans Redis
 2. Ne touche à rien dans les réglages (le fichier `vercel.json` force le preset **Express** et les redirections) et clique sur **Deploy**.
 3. Ouvre `https://ton-projet.vercel.app/control` : le studio s'affiche avec le logo en cours et « TikTok déconnecté ».
 4. Lance ton live TikTok, puis dans le studio : saisis ton **pseudo sans le @** et clique sur **Connecter**.
+   - Si TikTok répond **401 « Anonymous access is not available »** (fréquent depuis Vercel), crée une **clé API Euler Stream gratuite** sur [eulerstream.com](https://www.eulerstream.com/), colle-la dans le champ **Clé API Euler Stream** de la carte *Connexion TikTok LIVE* puis reconnecte-toi. La clé est mémorisée par le serveur.
 5. Dans TikTok LIVE Studio : *Ajouter une source* → **Lien** → colle `https://ton-projet.vercel.app/overlay` → résolution **1080 × 1920** → **son activé**. (OBS : source *Navigateur*, largeur 1080, hauteur 1920.)
 
 > 💡 Le bouton **« Copier le lien overlay »** du studio copie l'URL de l'overlay correspondant à l'adresse utilisée pour ouvrir le studio. Ouvre donc le studio via l'URL de production Vercel.
@@ -70,6 +72,7 @@ Tout tourne dans **une seule fonction Vercel** (`server.js`) : pages, API, WebSo
 - **Région** : tu peux choisir la région des fonctions dans les réglages du projet Vercel (par défaut Washington `iad1`). Pour être plus proche de toi, choisis par exemple Paris (`cdg1`).
 - **Coûts** : les connexions WebSocket ouvertes comptent dans la mémoire provisionnée de Fluid Compute tant qu'elles restent actives ; ferme l'overlay/le studio quand tu ne fais pas de live.
 - **Sécurité** : `/control` est public par défaut. Toute personne connaissant l'URL peut piloter le jeu et voir la réponse. Protège `/control` et `/api/*` (Basic Auth, Cloudflare Access, mot de passe côté proxy…) si nécessaire. Les identifiants TikTok (clé API Euler Stream, cookie `sessionid`) sont stockés dans `/tmp` : ne partage pas l'URL du studio.
+- **Pages & 404 après redéploiement** : les pages HTML sont dans `views/` (incluses automatiquement dans la fonction par le preset Express de Vercel) et servies par des routes explicites `/`, `/control` et `/overlay`. `vercel.json` inclut aussi `public/**` (CSS/JS/favicon) et `views/**` dans `includeFiles`. Après un nouveau push, attends la fin du déploiement puis fais **Redeploy** si nécessaire (et vide le cache du navigateur si l'ancien 404 persiste).
 
 ### Variables d'environnement
 
@@ -79,8 +82,9 @@ Tout tourne dans **une seule fonction Vercel** (`server.js`) : pages, API, WebSo
 | `NO_PREWARM` | — | `1` pour désactiver le préchauffage des logos au démarrage en local. |
 | `DATA_DIR` | `data/` (local) / `$TMPDIR/dtl-data` (Vercel) | Dossier des réglages, classements, cache et fichiers importés. |
 | `VERCEL`, `VERCEL_ENV`, `VERCEL_REGION` | fournies par Vercel | Détection automatique de l'environnement Vercel. |
+| `SIGN_API_KEY` ou `EULER_API_KEY` | — | Clé API Euler Stream optionnelle côté serveur (utilisée si aucune clé n'est saisie dans le studio). |
 
-Aucune variable n'est obligatoire sur Vercel.
+Aucune variable n'est obligatoire sur Vercel : la clé API Euler Stream peut être saisie directement dans le studio.
 
 ---
 
@@ -91,7 +95,7 @@ Aucune variable n'est obligatoire sur Vercel.
    - Alternative OBS : *Source* → *Navigateur*, URL de l'overlay, largeur `1080`, hauteur `1920`.
 3. **C'est parti !** Les viewers écrivent leurs réponses dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes. Le premier à trouver marque des points (plus il trouve tôt, plus il gagne de points).
 
-> 💡 **Ne pas ouvrir `public/index.html` directement** (double-clic, Live Server, aperçu statique) : ce n'est pas un site statique. Lance toujours `npm start` en local, ou passe par l'URL Vercel. Si la page est ouverte sans serveur, un bandeau d'aide s'affiche et les liens ne mènent plus à une page introuvable.
+> 💡 **Ne pas ouvrir `views/index.html` directement** (double-clic, Live Server, aperçu statique) : ce n'est pas un site statique. Lance toujours `npm start` en local, ou passe par l'URL Vercel. Si la page est ouverte sans serveur, un bandeau d'aide s'affiche et les liens ne mènent plus à une page introuvable.
 
 > ⚠️ **TikTok LIVE Studio exige un lien HTTPS public** : `http://localhost:3000/overlay` ne fonctionnera pas dans LIVE Studio sur une autre machine ni depuis leurs serveurs. Utilise l'URL Vercel (`https://…/overlay`), un hébergement HTTPS (Render, VPS…) ou un tunnel HTTPS (Cloudflare Tunnel, ngrok). Le studio et l'overlay doivent pointer vers **le même déploiement** pour partager l'état du jeu.
 
@@ -105,9 +109,9 @@ Aucune variable n'est obligatoire sur Vercel.
 | Délai avant le logo suivant | `6 s` | Durée d'affichage de la réponse / du gagnant avant le logo suivant. |
 | Enchaînement automatique | activé | Passe seul au logo suivant après le délai. Désactivé : mode manuel (bouton « Nouveau logo »). |
 | Bonus par diamant | `0,25 %` | Chaque diamant d'un cadeau ajoute ce pourcentage de révélation (ex. 100 💎 = +25 %). |
-| Pixelisation de départ | `40 px` | Taille de départ des « pixels » (plus c'est élevé, plus le logo est difficile à deviner). |
+| Floutage / pixelisation de départ | `50 %` | Pourcentage de floutage initial (0–100 %). 0 % = logo net dès le départ ; 50 % ≈ grille 8×8 ; 100 % = grille 4×4 (très très pixelisé). Raccourcis 25 / 50 / 75 / 100 % dans le studio. |
 | Fond de l'overlay | dégradé néon | Ou **transparent** pour incruster l'overlay sur ta caméra. |
-| Afficher le chat / Top cadeaux / Top devineurs | activés | Masquent ou affichent les panneaux sur l'overlay. |
+| Afficher le chat / Top cadeaux / Top devineurs | activés | Masquent ou affichent les panneaux sur l'overlay (synchronisé avec la visibilité des blocs dans l'éditeur de mise en page). |
 | Volume général | `85 %` | Volume maître des sons de l'overlay. |
 
 **Score d'une bonne réponse :** `100 + (1 − progression) × 100` points, arrondi. Autrement dit, une réponse trouvée au tout début (progression ≈ 0) rapporte ~200 points, une réponse quand le logo est presque net rapporte ~100 points. Le premier à trouver déclenche la phase « révélé », affiche la bannière gagnant, joue le son de victoire et lance les confettis.
@@ -115,6 +119,17 @@ Aucune variable n'est obligatoire sur Vercel.
 **Anti-spam :** un même message identique renvoyé par un joueur dans les 3 dernières secondes est ignoré. Les mots vides courants (« je pense que c'est… », « le logo », etc.) sont retirés avant comparaison, et les alias de chaque marque sont acceptés (ex. `mcdo` pour McDonald's, `yt` pour YouTube, `ps5` pour PlayStation).
 
 Le jeu est **piloté par le serveur** : l'overlay ne reçoit jamais le nom de la marque tant que la phase n'est pas « révélé » (il reçoit seulement l'image, la catégorie comme indice et la progression). L'overlay et le studio se synchronisent par WebSocket (`/ws?role=overlay|control`) et HTTP.
+
+### 🎨 Mise en page du live (éditeur visuel)
+
+Dans le studio, la carte **« Mise en page du live »** affiche un aperçu live de l'overlay (iframe `/overlay?editor=1`). Tu peux :
+
+- **glisser un bloc à la souris** directement dans l'aperçu (en-tête, titre, carte logo, bandeau gagnant, progression, top cadeaux, top devineurs, chat) ;
+- **cliquer sur un bloc** (dans l'aperçu ou dans la liste) pour le sélectionner, puis régler sa **taille** (40 % à 200 %) ou le **recentrer** ;
+- **masquer / afficher** chaque bloc avec l'œil 👁 dans la liste (les blocs masqués restent visibles en fantôme dans l'éditeur pour pouvoir les repositionner) ;
+- **tout réinitialiser** ou **rafraîchir l'aperçu**.
+
+Les positions sont stockées dans `settings.layout` (`x`, `y`, `scale`, `visible` par bloc) et enregistrées automatiquement à chaque déplacement ; l'overlay ouvert dans TikTok LIVE Studio les applique immédiatement.
 
 ---
 
@@ -184,7 +199,7 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/game/next` | Lance un nouveau logo |
 | `POST` | `/api/game/reveal` | Révèle la réponse manuellement |
 | `POST` | `/api/game/pause` | `{ paused?: boolean }` — met en pause / reprend (sans argument : bascule) |
-| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startPixel`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`) |
+| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`) |
 | `POST` | `/api/leaderboards/reset` | `{ which: 'gifts' \| 'guesses' \| 'stats' \| 'all' }` |
 | `POST` | `/api/simulate/guess` | `{ username, message }` — simule un message de chat |
 | `POST` | `/api/simulate/gift` | `{ username, giftName, diamonds, count }` — simule un cadeau |
@@ -252,16 +267,20 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 | Problème | Solution |
 | --- | --- |
 | Sur Vercel, le jeu est revenu au logo #1 et TikTok est déconnecté | L'instance de fonction a été redémarrée par Vercel (inactivité, redéploiement…). Reconnecte ton pseudo TikTok dans le studio ; garde l'overlay ou le studio ouvert pendant le live pour maintenir l'instance active. |
-| Le build Vercel échoue avec `unused_function` | Vérifie que `vercel.json` contient bien `"framework": "express"` et que le pattern `functions` cible `server.js` (déjà configuré dans le dépôt). |
-| « La page n'existe pas » quand je clique sur les boutons | La page a été ouverte sans serveur (fichier `public/index.html` en double-clic, Live Server, aperçu statique). Lance `npm start` puis ouvre **`http://localhost:3000`**, ou utilise l'URL Vercel de production. |
+| Le build Vercel échoue avec `unused_function` | Vérifie que `vercel.json` contient bien `"framework": "express"`, que `functions` cible `server.js` et que `includeFiles` est bien un tableau (`["public/**", "views/**"]`, déjà configuré dans le dépôt). |
+| 404 « La page n'existe pas » sur Vercel après un redéploiement | Vérifie que le dernier commit est bien déployé (Vercel → Deployments → **Redeploy** si besoin), puis ouvre l'URL de **production** (`/`, `/control` ou `/overlay`). Les pages sont désormais dans `views/` et servies par des routes explicites ; vide aussi le cache du navigateur. |
+| « La page n'existe pas » quand je clique sur les boutons en local | La page a été ouverte sans serveur (fichier `views/index.html` en double-clic, Live Server, aperçu statique). Lance `npm start` puis ouvre **`http://localhost:3000`**, ou utilise l'URL Vercel de production. |
+| Erreur 401 « Anonymous access is not available » / « x-api-key » | TikTok exige une **clé API Euler Stream gratuite** depuis ce réseau (surtout sur Vercel). Crée-la sur [eulerstream.com](https://www.eulerstream.com/), colle-la dans le champ **Clé API Euler Stream** de la carte *Connexion TikTok LIVE* puis reconnecte-toi. Si tu avais déjà tenté une connexion sans clé, le serveur réinitialise automatiquement le client pour prendre la nouvelle clé en compte. |
 | « Ce compte n'est pas en live actuellement » | Lance ton live TikTok **avant** de te connecter, vérifie le pseudo (sans `@`), puis reconnecte-toi. |
-| « Limite de signatures TikTok atteinte » | Ajoute une **clé API Euler Stream** gratuite (compte sur [eulerstream.com](https://www.eulerstream.com/)) dans *Connexion TikTok LIVE → Options avancées*. |
-| La connexion TikTok échoue ou se coupe | Vérifie ta connexion internet, laisse « Reconnexion automatique » cochée. En cas de blocage réseau, renseigne aussi les cookies `sessionid` / `tt-target-idc` (optionnels) dans les options avancées. |
+| « Limite de signatures TikTok atteinte » | Ajoute une **clé API Euler Stream** gratuite (compte sur [eulerstream.com](https://www.eulerstream.com/)) dans le champ **Clé API Euler Stream** de la carte *Connexion TikTok LIVE*. |
+| La connexion TikTok échoue ou se coupe | Vérifie ta connexion internet, laisse « Reconnexion automatique » cochée. En cas de blocage réseau, renseigne aussi les cookies `sessionid` / `tt-target-idc` (optionnels) dans les options avancées. Le pseudo saisi est mémorisé dans les réglages. |
 | Le lien ne s'affiche pas dans TikTok LIVE Studio | L'URL doit être **HTTPS**, publique et accessible depuis la machine du live. `localhost` ne fonctionne pas dans le lecteur de LIVE Studio (utilise Vercel, un tunnel ou un hébergement). Vérifie aussi la résolution personnalisée **1080 × 1920**. |
 | Pas de son dans l'overlay | Active le son de la source *Lien* / *Navigateur* dans LIVE Studio / OBS, monte le **Volume général** dans le studio, clique sur **Tester** pour vérifier le palier. Sur un navigateur, clique une fois dans la page pour autoriser l'audio. |
 | Upload refusé sur Vercel (« Fichier trop volumineux ») | La limite est de **4 Mo** sur Vercel (4,5 Mo de corps HTTP max). Compresse l'image ou le son, ou héberge-le derrière une URL (`imageUrl` / lien audio). |
 | Un logo est un simple carré coloré avec une lettre | La marque n'a pas de logo Simple Icons et la récupération favicon/icône du site a échoué (site injoignable ou sans icône). Réessaie plus tard (cache 14 jours) ou ajoute l'image en logo personnalisé. |
-| Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation**, **Pixelisation de départ** et **Bonus par diamant** dans les réglages. |
+| Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation**, **Floutage / pixelisation de départ** (essaie 100 % pour un rendu extrême) et **Bonus par diamant** dans les réglages. |
+| Le logo est flou dans TikTok LIVE Studio | Vérifie que la source *Lien* est bien en **1080 × 1920** (qualité maximale), que la connexion est suffisante et recharge l'overlay après un redéploiement. L'overlay rend désormais le logo en 1440 × 1440 et force des icônes vectorielles / haute résolution. |
+| Les blocs de l'overlay ne sont pas là où je veux | Ouvre la carte **Mise en page du live** du studio : glisse les blocs à la souris, règle leur taille ou utilise **Tout réinitialiser**. |
 | Le port 3000 est déjà utilisé | Lance avec `PORT=4000 npm start` (PowerShell : `$env:PORT=4000; npm start`). |
 | L'overlay affiche « Reconnexion à l'overlay… » | La connexion WebSocket a atteint 300 s (normal sur Vercel) ou l'instance redémarre. La reconnexion est automatique et silencieuse ; le badge n'apparaît que si l'état tarde plus de ~2,5 s. |
 
@@ -276,7 +295,8 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   ├── brands.js          # 322 marques (nom, domaine, catégorie, alias)
 │   ├── logos.js           # registre, tirage sans répétition, images + cache, logos perso
 │   ├── game.js            # moteur du jeu (phases, progression, réponses, classements, events)
-│   ├── tiktok.js          # connexion TikTok LIVE (chat, cadeaux, likes, reconnexion)
+│   ├── pixel.js           # échelle de floutage 0–100 % → taille de bloc (jusqu'à 4×4)
+│   ├── tiktok.js          # connexion TikTok LIVE (chat, cadeaux, likes, reconnexion, clé Euler)
 │   ├── sounds.js          # paliers, résolution MyInstant, proxy audio
 │   ├── store.js           # réglages + persistance disque
 │   ├── state.js           # construction de l'état client + interpolation (clock)
@@ -285,10 +305,11 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   ├── redis-keys.js      # constantes historiques (non utilisées sans stockage externe)
 │   ├── usernames.js       # nettoyage du pseudo TikTok
 │   └── util.js            # utilitaires (normalisation, slug, fetch sécurisé anti-SSRF…)
-├── public/
+├── views/
 │   ├── index.html         # page d'accueil (démo animée, guide, FAQ)
-│   ├── control.html       # studio de contrôle
-│   ├── overlay.html       # overlay live 1080 × 1920
+│   ├── control.html       # studio de contrôle + éditeur visuel de mise en page
+│   └── overlay.html       # overlay live 1080 × 1920 (canvas logo 1440 × 1440)
+├── public/
 │   ├── css/               # landing.css, control.css, overlay.css
 │   ├── js/                # pixel.js, audio.js, server-check.js, overlay.js, control.js, landing.js
 │   └── favicon.svg
