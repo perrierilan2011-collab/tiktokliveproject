@@ -188,6 +188,12 @@
     postToParent('dtl-editor-ready', {});
   }
 
+  // ── Musique de fond (playlist) ────────────────────────────────────────────
+  // Désactivée dans l'iframe d'édition du studio pour éviter un double son.
+  const musicPlayer = (!EDITOR && window.LiveMusic)
+    ? new window.LiveMusic.Player({ container: $('musicLayer') })
+    : null;
+
   let state = null;
   let serverOffset = 0;
   let curKey = null;
@@ -278,6 +284,7 @@
 
     stage.classList.toggle('bg-transparent', st.settings.background === 'transparent');
     stage.classList.toggle('bg-gradient', st.settings.background !== 'transparent');
+    if (musicPlayer) musicPlayer.apply((st.settings && st.settings.music) || {});
 
     $('roundNum').textContent = '#' + (st.round || 0);
     $('cardRound').textContent = '#' + (st.round || 0);

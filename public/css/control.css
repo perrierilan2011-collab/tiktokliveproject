@@ -139,7 +139,7 @@ code { background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 6p
 .tag.soft { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); color: var(--muted); font-weight: 700; }
 
 /* ---------- Inputs ---------- */
-input[type="text"], input[type="password"], input[type="number"], input:not([type]), select, .sound-url, .lb-url input {
+input[type="text"], input[type="password"], input[type="number"], input:not([type]), select, textarea, .sound-url, .lb-url input {
   width: 100%;
   padding: 11px 14px;
   border-radius: 12px;
@@ -150,7 +150,9 @@ input[type="text"], input[type="password"], input[type="number"], input:not([typ
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-input:focus, select:focus { border-color: rgba(255, 61, 154, 0.7); box-shadow: 0 0 0 3px rgba(255, 61, 154, 0.18); }
+textarea { resize: vertical; min-height: 64px; line-height: 1.45; font-family: inherit; }
+input:focus, select:focus, textarea:focus { border-color: rgba(255, 61, 154, 0.7); box-shadow: 0 0 0 3px rgba(255, 61, 154, 0.18); }
+textarea::placeholder { color: rgba(244, 241, 255, 0.32); }
 input::placeholder { color: rgba(244, 241, 255, 0.32); }
 select { appearance: none; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
 input[type="file"] { font-size: 13px; color: var(--muted); }
@@ -158,6 +160,8 @@ input[type="file"]::file-selector-button { font-family: inherit; font-weight: 70
 input[type="range"] { width: 100%; accent-color: var(--pink); cursor: pointer; height: 22px; }
 label { display: block; font-size: 13px; font-weight: 700; color: rgba(244, 241, 255, 0.82); margin-bottom: 7px; }
 .hint { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin-top: 7px; }
+.hint.ok { color: #9dffc8; }
+.hint.warn { color: #ffe27a; }
 .hint.mb { margin: 0 0 14px; }
 .mt8 { margin-top: 8px; }
 
@@ -332,6 +336,18 @@ label { display: block; font-size: 13px; font-weight: 700; color: rgba(244, 241,
 .sound-url { flex: 1 1 150px; min-width: 0; padding: 7px 10px !important; font-size: 12.5px !important; border-radius: 10px !important; }
 .file-btn { cursor: pointer; margin: 0 !important; }
 
+/* ---------- Musique de fond ---------- */
+.music-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: end; margin-top: 14px; }
+.music-check { margin: 0 0 6px !important; white-space: nowrap; }
+.music-check input { width: auto; accent-color: var(--pink); }
+.music-actions { margin-top: 14px; }
+.music-preview { margin-top: 12px; max-width: 320px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.12); }
+.music-preview:empty { display: none; }
+.music-preview iframe, .music-preview .music-yt-host { width: 100%; height: auto; aspect-ratio: 16 / 9; border: 0; display: block; }
+#musicStatus { margin-top: 10px; font-size: 12.5px; }
+#musicStatus.custom { color: #9dffc8; }
+#musicStatus.error { color: #ffb3be; }
+
 /* ---------- Simulateur ---------- */
 .sim-block { padding: 14px; border-radius: 16px; background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.07); margin-bottom: 12px; }
 .sim-block:last-child { margin-bottom: 0; }
@@ -378,7 +394,8 @@ label { display: block; font-size: 13px; font-weight: 700; color: rgba(244, 241,
 @media (max-width: 720px) {
   .wrap { padding: 16px 14px 32px; }
   .topbar { padding: 12px 14px; }
-  .settings-grid, .toggles, .boards, .form-grid, .layout-editor { grid-template-columns: 1fr; }
+  .settings-grid, .toggles, .boards, .form-grid, .layout-editor, .music-controls { grid-template-columns: 1fr; }
+  .music-check { white-space: normal; }
   .layout-frame { max-width: 220px; }
   .preview-wrap { flex: 1 1 100%; display: flex; justify-content: center; }
   .card { padding: 18px 16px; }

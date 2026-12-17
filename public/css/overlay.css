@@ -527,6 +527,25 @@ html, body {
 /* Ecran de chargement initial */
 .stage.booting .panel, .stage.booting .logo-card { opacity: 0.85; }
 
+/* Musique de fond : lecteur YouTube / audio caché hors écran */
+.music-layer {
+  position: fixed;
+  left: -10000px;
+  top: -10000px;
+  width: 200px;
+  height: 200px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.music-layer iframe,
+.music-layer .music-yt-host {
+  width: 200px;
+  height: 200px;
+  border: 0;
+  display: block;
+}
+
 /* ---------- Mise en page personnalisée (éditeur visuel) ---------- */
 /* Les blocs utilisent translate / scale (propriétés individuelles) pour se
    déplacer sans casser les animations transform existantes (cardWin, etc.). */

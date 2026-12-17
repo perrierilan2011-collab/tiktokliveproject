@@ -166,6 +166,12 @@ function updateSettings(patch = {}) {
     if (patch[k] !== undefined) next[k] = patch[k];
   }
   if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
+  if (patch.music && typeof patch.music === 'object') {
+    next.music = next.music && typeof next.music === 'object' ? next.music : {};
+    for (const k of ['url', 'volume', 'enabled']) {
+      if (patch.music[k] !== undefined) next.music[k] = patch.music[k];
+    }
+  }
   if (patch.tiktok && typeof patch.tiktok === 'object') {
     for (const k of ['apiKey', 'sessionId', 'ttTargetIdc', 'autoReconnect']) {
       if (patch.tiktok[k] !== undefined) next.tiktok[k] = patch.tiktok[k];
@@ -204,6 +210,7 @@ function publicSettings(settings) {
     boostPerDiamond: settings.boostPerDiamond, startBlur: settings.startBlur,
     showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
     background: settings.background, masterVolume: settings.masterVolume,
+    music: settings.music,
     layout: settings.layout, username: settings.username,
   };
 }

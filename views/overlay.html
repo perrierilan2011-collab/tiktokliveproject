@@ -130,10 +130,13 @@
     <div class="conn-badge" id="connBadge" hidden>Connexion à l'overlay…</div>
   </div>
 
+  <!-- Musique de fond (playlist) : lecteur caché hors écran -->
+  <div class="music-layer" id="musicLayer" aria-hidden="true"></div>
+
   <script>
     (function () {
       var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
-      var files = ['server-check', 'pixel', 'audio', 'overlay'];
+      var files = ['server-check', 'pixel', 'audio', 'music', 'overlay'];
       for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
     })();
   </script>

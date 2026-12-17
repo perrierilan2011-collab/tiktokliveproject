@@ -81,6 +81,10 @@
   let customSig = '';
   let soundSig = '';
   let liveBlock = 1;
+  let lastMusicSettings = { url: '', volume: 0.4, enabled: true };
+  let musicPreviewOn = false;
+  let musicPreviewPlayer = null;
+  let musicPreviewSourceUrl = '';
   // reconnexion discrète (les WebSockets Vercel sont coupés toutes les 300 s)
   let reconnectDelay = 800;
   let reconnectTimer = null;
@@ -227,6 +231,150 @@
         status.classList.toggle('custom', !!(cfg.file || cfg.url));
       }
     });
+  }
+
+  // ── Musique de fond (playlist) ────────────────────────────────────────────
+  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, vidéo YouTube, ou liens audio directs. Spotify et Deezer ne sont pas lus directement.';
+
+  function updateMusicHint(text) {
+    const hint = $('musicUrlHint');
+    if (!hint) return;
+    const raw = String(text || '').trim();
+    if (!raw || !window.LiveMusic) {
+      hint.textContent = MUSIC_HINT_DEFAULT;
+      hint.classList.remove('ok', 'warn');
+      return;
+    }
+    const info = window.LiveMusic.describe(raw);
+    hint.textContent = info.message;
+    const mixed = info.youtubes.length > 0 && info.audios.length > 0;
+    const extra = info.invalid.length > 0 || (info.unsupported && info.unsupported.length > 0);
+    hint.classList.toggle('ok', info.kind !== 'none' && !mixed && !extra);
+    hint.classList.toggle('warn', extra || mixed);
+  }
+
+  function renderMusicSummary() {
+    if (musicPreviewOn) return;
+    const el = $('musicStatus');
+    if (!el) return;
+    const m = lastMusicSettings;
+    const url = String(m.url || '').trim();
+    let text = '';
+    let cls = '';
+    if (!url) {
+      text = 'Aucune playlist configurée : la musique de fond est désactivée.';
+    } else if (window.LiveMusic) {
+      const info = window.LiveMusic.describe(url);
+      if (info.kind === 'none') {
+        text = 'Lien non reconnu : la musique ne sera pas lue.';
+        cls = 'error';
+      } else {
+        const src = info.kind === 'youtube'
+          ? (info.youtubes[0].listId ? 'Playlist YouTube' : 'Vidéo YouTube')
+          : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
+        if (!m.enabled) {
+          text = src + ' enregistrée • musique désactivée (coche « Activer la musique dans l\'overlay »).';
+        } else {
+          text = src + ' active dans l\'overlay • lecture en boucle • volume ' + Math.round(m.volume * 100) + ' %.';
+          cls = 'custom';
+        }
+      }
+    }
+    el.textContent = text;
+    el.classList.remove('custom', 'error');
+    if (cls) el.classList.add(cls);
+  }
+
+  function syncMusicUI(settings) {
+    const raw = settings && settings.music && typeof settings.music === 'object' ? settings.music : {};
+    const m = {
+      url: typeof raw.url === 'string' ? raw.url : '',
+      volume: Number.isFinite(Number(raw.volume)) ? Math.max(0, Math.min(1, Number(raw.volume))) : 0.4,
+      enabled: raw.enabled == null ? true : !!raw.enabled,
+    };
+    lastMusicSettings = m;
+    const ta = $('musicUrl');
+    if (ta && !isEditing(ta)) ta.value = m.url;
+    const range = $('musicVolume');
+    if (range && !isEditing(range)) {
+      range.value = String(m.volume);
+      $('musicVolumeVal').textContent = Math.round(m.volume * 100) + ' %';
+    }
+    const chk = $('musicEnabled');
+    if (chk && !isEditing(chk)) chk.checked = m.enabled;
+    updateMusicHint(ta ? ta.value : m.url);
+    renderMusicSummary();
+  }
+
+  function stopMusicPreview() {
+    musicPreviewOn = false;
+    if (musicPreviewPlayer) {
+      try { musicPreviewPlayer.destroy(); } catch { /* ignore */ }
+      musicPreviewPlayer = null;
+    }
+    const btn = $('btnMusicTest');
+    if (btn) btn.textContent = '▶ Écouter un aperçu';
+    const box = $('musicPreview');
+    if (box) { box.innerHTML = ''; box.hidden = true; }
+    renderMusicSummary();
+  }
+
+  function startMusicPreview() {
+    const box = $('musicPreview');
+    const statusEl = $('musicStatus');
+    if (!window.LiveMusic || !box || !statusEl) { toast('Lecteur musique indisponible.', 'err'); return; }
+    const url = ($('musicUrl').value || '').trim();
+    const parsed = window.LiveMusic.parseSources(url);
+    if (parsed.kind === 'none') {
+      toast('Colle d\'abord un lien de playlist YouTube ou un lien audio direct (.mp3).', 'err');
+      return;
+    }
+    stopMusicPreview();
+    box.innerHTML = '';
+    box.hidden = false;
+    musicPreviewOn = true;
+    musicPreviewSourceUrl = url;
+    const btn = $('btnMusicTest');
+    btn.textContent = '⏹ Arrêter l\'aperçu';
+    statusEl.textContent = 'Aperçu : chargement…';
+    statusEl.classList.remove('custom', 'error');
+    window.LiveAudio.unlock();
+    const vol = Number($('musicVolume').value);
+    musicPreviewPlayer = new window.LiveMusic.Player({
+      container: box,
+      ytWidth: 320,
+      ytHeight: 180,
+      onStatus: (status) => {
+        if (!musicPreviewOn) return;
+        statusEl.textContent = 'Aperçu : ' + status.message;
+        statusEl.classList.toggle('custom', status.state === 'playing');
+        statusEl.classList.toggle('error', status.state === 'error');
+      },
+    });
+    musicPreviewPlayer.apply({ url, volume: Number.isFinite(vol) ? vol : 0.4, enabled: true });
+  }
+
+  async function saveMusicUrl(showToast) {
+    const ta = $('musicUrl');
+    if (!ta) return;
+    const url = ta.value.trim();
+    if (window.LiveMusic && url) {
+      const info = window.LiveMusic.describe(url);
+      if (info.kind === 'none') { toast(info.message, 'err'); return; }
+    }
+    const previous = lastMusicSettings.url || '';
+    markBusy(ta);
+    try {
+      await API.post('/api/settings', { music: { url } });
+      lastMusicSettings = { ...lastMusicSettings, url };
+      if (showToast) toast(url ? 'Playlist enregistrée ! Elle est lue dans l\'overlay.' : 'Musique de fond retirée.', 'ok');
+      if (musicPreviewOn && url !== previous) startMusicPreview();
+      else renderMusicSummary();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      unmarkBusySoon(ta, 500);
+    }
   }
 
   // ── Éditeur visuel de mise en page (iframe /overlay?editor=1) ─────────────
@@ -561,6 +709,7 @@
     renderBoards(st);
     renderCustomLogos(st);
     syncSoundsUI(st);
+    syncMusicUI(settings);
 
     if (st.logoStats) {
       const ls = st.logoStats;
@@ -864,6 +1013,54 @@
       toast('Fichier audio importé ! Clique sur « Tester ».', 'ok');
     } catch (err) { toast(err.message, 'err'); }
     finally { input.value = ''; unmarkBusySoon(row, 700); }
+  });
+
+  // ── Musique de fond : événements ──────────────────────────────────────────
+  $('musicUrl').addEventListener('input', (e) => updateMusicHint(e.target.value));
+  $('musicUrl').addEventListener('change', () => {
+    const el = $('musicUrl');
+    if (el.value.trim() === String(lastMusicSettings.url || '').trim()) return;
+    saveMusicUrl(false);
+  });
+  $('btnMusicSave').addEventListener('click', () => saveMusicUrl(true));
+  $('btnMusicTest').addEventListener('click', () => {
+    if (musicPreviewOn) stopMusicPreview();
+    else startMusicPreview();
+  });
+
+  $('musicVolume').addEventListener('input', (e) => {
+    const el = e.target;
+    const vol = Math.max(0, Math.min(1, Number(el.value) || 0));
+    $('musicVolumeVal').textContent = Math.round(vol * 100) + ' %';
+    lastMusicSettings = { ...lastMusicSettings, volume: vol };
+    if (musicPreviewOn && musicPreviewPlayer) {
+      musicPreviewPlayer.apply({ url: musicPreviewSourceUrl, volume: vol, enabled: true });
+    }
+    markBusy(el);
+    clearTimeout(el._timer);
+    el._timer = setTimeout(async () => {
+      try { await API.post('/api/settings', { music: { volume: vol } }); }
+      catch (err) { toast(err.message, 'err'); }
+      finally { unmarkBusySoon(el, 500); }
+    }, 150);
+  });
+  $('musicVolume').addEventListener('change', () => {
+    if (!musicPreviewOn) renderMusicSummary();
+  });
+
+  $('musicEnabled').addEventListener('change', async (e) => {
+    const el = e.target;
+    const enabled = !!el.checked;
+    lastMusicSettings = { ...lastMusicSettings, enabled };
+    markBusy(el);
+    try {
+      await API.post('/api/settings', { music: { enabled } });
+      if (!musicPreviewOn) renderMusicSummary();
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      unmarkBusySoon(el, 500);
+    }
   });
 
   // ── Simulateur ────────────────────────────────────────────────────────────

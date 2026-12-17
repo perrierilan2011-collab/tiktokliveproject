@@ -15,6 +15,7 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 - **Cadeaux & alertes sons** : chaque cadeau déclenche une alerte animée (couleur, halo, confettis selon le palier) et un son. 4 paliers : petit (1–9 💎), moyen (10–49 💎), gros (50–199 💎), légendaire (200 💎 et +). Les cadeaux font aussi avancer la révélation (bonus par diamant réglable).
 - **Classements en direct** : Top cadeaux (diamants) et Top devineurs (points) affichés sur l'overlay et dans le studio.
 - **Sons personnalisables** : sons synthétisés inclus (Web Audio), ou **lien MyInstant** (page ou `.mp3` direct, résolu automatiquement), ou **upload de fichier audio** (mp3, wav, ogg, m4a, aac, flac, webm — 8 Mo max en local, 4 Mo max sur Vercel) par palier et pour la bonne réponse.
+- **Musique de fond (playlist)** : colle un lien de **playlist YouTube / YouTube Music** (ou une vidéo YouTube) ou plusieurs **liens audio directs** (.mp3, flux radio…). La musique est lue en boucle dans l'overlay, avec **volume réglable en direct** (0–100 %), activation on/off et bouton **Écouter un aperçu** dans le studio.
 - **Logos à l'infini** : **322 marques** incluses (170 avec logo vectoriel Simple Icons, les autres via favicon Google / icône du site, avec placeholder de secours), tirage aléatoire **sans répétition**, et **logos personnalisés illimités** (image fichier ou URL + réponses acceptées).
 - **Overlay 1080 × 1920 très net** : header LIVE, carte logo, barre de révélation, bannière gagnant, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Le canvas du logo est rendu en **1440 × 1440** (logos vectoriels Simple Icons en grand format, icônes de site haute résolution privilégiées) pour une image bien plus nette dans TikTok LIVE Studio. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
 - **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau gagnant, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. Les positions sont enregistrées automatiquement et appliquées en direct.
@@ -112,7 +113,8 @@ Aucune variable n'est obligatoire sur Vercel : la clé API Euler Stream peut êt
 | Floutage / pixelisation de départ | `50 %` | Pourcentage de floutage initial (0–100 %). 0 % = logo net dès le départ ; 50 % ≈ grille 8×8 ; 100 % = grille 4×4 (très très pixelisé). Raccourcis 25 / 50 / 75 / 100 % dans le studio. |
 | Fond de l'overlay | dégradé néon | Ou **transparent** pour incruster l'overlay sur ta caméra. |
 | Afficher le chat / Top cadeaux / Top devineurs | activés | Masquent ou affichent les panneaux sur l'overlay (synchronisé avec la visibilité des blocs dans l'éditeur de mise en page). |
-| Volume général | `85 %` | Volume maître des sons de l'overlay. |
+| Volume des alertes & sons | `85 %` | Volume maître des sons d'alerte (cadeaux / victoire) de l'overlay. |
+| Musique de fond | désactivée | Lien de playlist YouTube / YouTube Music ou liens audio directs, volume dédié (défaut `40 %`) et activation. Voir [Musique de fond](#-musique-de-fond-playlist). |
 
 **Score d'une bonne réponse :** `100 + (1 − progression) × 100` points, arrondi. Autrement dit, une réponse trouvée au tout début (progression ≈ 0) rapporte ~200 points, une réponse quand le logo est presque net rapporte ~100 points. Le premier à trouver déclenche la phase « révélé », affiche la bannière gagnant, joue le son de victoire et lance les confettis.
 
@@ -159,6 +161,23 @@ Les sons distants sont relus via un proxy serveur (`/api/sound-proxy`) pour évi
 
 ---
 
+## 🎵 Musique de fond (playlist)
+
+Dans le studio, la carte **« Musique de fond (playlist) »** permet de diffuser une playlist en fond pendant le live :
+
+- **Playlist YouTube / YouTube Music** : colle un lien du type `https://www.youtube.com/playlist?list=...` ou `https://music.youtube.com/playlist?list=...` (une vidéo YouTube simple ou un lien `watch?v=...&list=...` fonctionne aussi). La playlist est lue **en boucle** dans l'overlay via le lecteur officiel YouTube (son uniquement, lecteur caché). La vidéo doit autoriser la lecture intégrée.
+- **Liens audio directs** : colle une ou plusieurs URL de fichiers audio ou de flux (`.mp3`, `.wav`, `.ogg`, `.m4a`, flux radio…) **une par ligne** ; elles sont lues dans l'ordre puis en boucle. Les liens `http://` sont relayés automatiquement par le serveur (`/api/sound-proxy`) pour éviter le blocage « contenu mixte » en HTTPS.
+- **Volume de la musique** : curseur dédié de **0 à 100 %** (indépendant du volume des alertes). Le changement est appliqué **en direct** dans l'overlay ouvert dans TikTok LIVE Studio.
+- **Activer la musique dans l'overlay** : case à cocher pour couper / réactiver la musique sans effacer le lien.
+- **▶ Écouter un aperçu** : lit la playlist directement dans le studio (avec le volume courant) pour vérifier le son avant le live. Le bouton devient **⏹ Arrêter l'aperçu**.
+- **Enregistrer le lien** : le lien est aussi enregistré automatiquement quand tu quittes le champ. Les réglages sont stockés dans `settings.music` (`url`, `volume`, `enabled`).
+
+> ⚠️ Les liens **Spotify**, **Deezer**, **Apple Music**, **SoundCloud** ou **Tidal** ne sont **pas** lisibles directement (pas de flux audio public avec contrôle du volume) : utilise une playlist YouTube / YouTube Music ou des liens audio directs. Le studio te le signale dès que tu colles un lien non reconnu.
+
+> 💡 Dans TikTok LIVE Studio / OBS, active le **son de la source Lien / Navigateur**. Si l'overlay est ouvert dans un navigateur classique, la lecture automatique peut être bloquée avant le premier clic : clique une fois dans la page pour lancer la musique. La musique est coupée dans l'aperçu d'édition de mise en page (iframe `?editor=1`) pour éviter un double son.
+
+---
+
 ## 🖼️ Logos
 
 - **322 marques incluses** dans `lib/brands.js` (streaming, TV, cinéma, réseaux sociaux, tech, gaming, mode, sport, auto, food, banques, énergie, espace, etc.), avec pour chacune un domaine, une catégorie et des alias de réponses.
@@ -199,7 +218,7 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/game/next` | Lance un nouveau logo |
 | `POST` | `/api/game/reveal` | Révèle la réponse manuellement |
 | `POST` | `/api/game/pause` | `{ paused?: boolean }` — met en pause / reprend (sans argument : bascule) |
-| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`) |
+| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`) |
 | `POST` | `/api/leaderboards/reset` | `{ which: 'gifts' \| 'guesses' \| 'stats' \| 'all' }` |
 | `POST` | `/api/simulate/guess` | `{ username, message }` — simule un message de chat |
 | `POST` | `/api/simulate/gift` | `{ username, giftName, diamonds, count }` — simule un cadeau |
@@ -275,7 +294,8 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 | « Limite de signatures TikTok atteinte » | Ajoute une **clé API Euler Stream** gratuite (compte sur [eulerstream.com](https://www.eulerstream.com/)) dans le champ **Clé API Euler Stream** de la carte *Connexion TikTok LIVE*. |
 | La connexion TikTok échoue ou se coupe | Vérifie ta connexion internet, laisse « Reconnexion automatique » cochée. En cas de blocage réseau, renseigne aussi les cookies `sessionid` / `tt-target-idc` (optionnels) dans les options avancées. Le pseudo saisi est mémorisé dans les réglages. |
 | Le lien ne s'affiche pas dans TikTok LIVE Studio | L'URL doit être **HTTPS**, publique et accessible depuis la machine du live. `localhost` ne fonctionne pas dans le lecteur de LIVE Studio (utilise Vercel, un tunnel ou un hébergement). Vérifie aussi la résolution personnalisée **1080 × 1920**. |
-| Pas de son dans l'overlay | Active le son de la source *Lien* / *Navigateur* dans LIVE Studio / OBS, monte le **Volume général** dans le studio, clique sur **Tester** pour vérifier le palier. Sur un navigateur, clique une fois dans la page pour autoriser l'audio. |
+| Pas de son dans l'overlay | Active le son de la source *Lien* / *Navigateur* dans LIVE Studio / OBS, monte le **Volume des alertes & sons** dans le studio, clique sur **Tester** pour vérifier le palier. Sur un navigateur, clique une fois dans la page pour autoriser l'audio. |
+| La musique de fond ne se lance pas | Vérifie que **Activer la musique dans l'overlay** est coché, que le volume de la musique n'est pas à 0 % et clique sur **▶ Écouter un aperçu** dans la carte *Musique de fond* pour tester le lien. Pour YouTube : la vidéo doit exister et autoriser la lecture intégrée ; les liens Spotify / Deezer ne sont pas lisibles directement (utilise une playlist YouTube ou un lien `.mp3`). Dans LIVE Studio / OBS, active le son de la source *Lien* / *Navigateur*. |
 | Upload refusé sur Vercel (« Fichier trop volumineux ») | La limite est de **4 Mo** sur Vercel (4,5 Mo de corps HTTP max). Compresse l'image ou le son, ou héberge-le derrière une URL (`imageUrl` / lien audio). |
 | Un logo est un simple carré coloré avec une lettre | La marque n'a pas de logo Simple Icons et la récupération favicon/icône du site a échoué (site injoignable ou sans icône). Réessaie plus tard (cache 14 jours) ou ajoute l'image en logo personnalisé. |
 | Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation**, **Floutage / pixelisation de départ** (essaie 100 % pour un rendu extrême) et **Bonus par diamant** dans les réglages. |
@@ -311,7 +331,7 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   └── overlay.html       # overlay live 1080 × 1920 (canvas logo 1440 × 1440)
 ├── public/
 │   ├── css/               # landing.css, control.css, overlay.css
-│   ├── js/                # pixel.js, audio.js, server-check.js, overlay.js, control.js, landing.js
+│   ├── js/                # pixel.js, audio.js, music.js, server-check.js, overlay.js, control.js, landing.js
 │   └── favicon.svg
 ├── data/                  # généré à l'exécution en local (ignoré par git)
 ├── render.yaml            # blueprint Render (serveur unique)

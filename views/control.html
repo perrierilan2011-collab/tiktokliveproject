@@ -283,7 +283,7 @@
         <section class="card">
           <div class="card-head"><h2>🔊 Sons &amp; alertes cadeaux</h2></div>
           <div class="field">
-            <div class="field-head"><label for="setMasterVolume">Volume général</label><span class="val" data-val-for="masterVolume">85 %</span></div>
+            <div class="field-head"><label for="setMasterVolume">Volume des alertes &amp; sons</label><span class="val" data-val-for="masterVolume">85 %</span></div>
             <input type="range" id="setMasterVolume" data-setting="masterVolume" min="0" max="1" step="0.05" />
           </div>
           <div class="hint mb">Chaque palier de cadeau déclenche une alerte + un son. Par défaut, les sons sont synthétisés (aucun fichier requis). Colle un lien <b>MyInstant</b> (page ou .mp3) ou importe ton propre fichier audio.</div>
@@ -361,6 +361,33 @@
           </div>
         </section>
 
+        <!-- Musique de fond -->
+        <section class="card" id="musicCard">
+          <div class="card-head"><h2>🎵 Musique de fond (playlist)</h2></div>
+          <div class="hint mb">
+            Colle un lien de <b>playlist YouTube</b> ou <b>YouTube Music</b> (ou une vidéo YouTube) : elle est lue en boucle dans l'overlay.
+            Tu peux aussi coller un ou plusieurs <b>liens audio directs</b> (.mp3, .wav, flux radio…), un par ligne.
+          </div>
+          <div class="field">
+            <label for="musicUrl">Lien de la playlist</label>
+            <textarea id="musicUrl" rows="2" placeholder="https://www.youtube.com/playlist?list=..." spellcheck="false" autocomplete="off"></textarea>
+            <div class="hint" id="musicUrlHint">Formats acceptés : playlist YouTube / YouTube Music, vidéo YouTube, ou liens audio directs. Spotify et Deezer ne sont pas lus directement.</div>
+          </div>
+          <div class="music-controls">
+            <div class="field">
+              <div class="field-head"><label for="musicVolume">Volume de la musique</label><span class="val" id="musicVolumeVal">40 %</span></div>
+              <input type="range" id="musicVolume" min="0" max="1" step="0.01" />
+            </div>
+            <label class="check music-check"><input type="checkbox" id="musicEnabled" /> <span>Activer la musique dans l'overlay</span></label>
+          </div>
+          <div class="btn-row music-actions">
+            <button class="btn secondary" id="btnMusicTest" type="button">▶ Écouter un aperçu</button>
+            <button class="btn accent tiny" id="btnMusicSave" type="button">Enregistrer le lien</button>
+          </div>
+          <div class="sound-status" id="musicStatus">Aucune playlist configurée.</div>
+          <div class="music-preview" id="musicPreview" hidden></div>
+        </section>
+
         <!-- Simulateur -->
         <section class="card">
           <div class="card-head"><h2>🧪 Tester sans être en live</h2></div>
@@ -415,7 +442,7 @@
   <script>
     (function () {
       var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
-      var files = ['server-check', 'pixel', 'audio', 'control'];
+      var files = ['server-check', 'pixel', 'audio', 'music', 'control'];
       for (var i = 0; i < files.length; i++) document.write('<script src="' + rel + files[i] + '.js"><\/script>');
     })();
   </script>
