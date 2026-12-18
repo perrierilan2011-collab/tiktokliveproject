@@ -341,6 +341,11 @@ label { display: block; font-size: 13px; font-weight: 700; color: rgba(244, 241,
 .music-check { margin: 0 0 6px !important; white-space: nowrap; }
 .music-check input { width: auto; accent-color: var(--pink); }
 .music-actions { margin-top: 14px; }
+.music-gift-field { margin-top: 14px; }
+.music-gift-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.music-gift-row input[type="number"] { width: 110px; flex: none; }
+.music-gift-row .hint { margin: 0; flex: 1 1 240px; }
+#musicPickStatus.custom { color: #9dffc8; }
 .music-preview { margin-top: 12px; max-width: 320px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.12); }
 .music-preview:empty { display: none; }
 .music-preview iframe, .music-preview .music-yt-host { width: 100%; height: auto; aspect-ratio: 16 / 9; border: 0; display: block; }

@@ -85,7 +85,8 @@
   let customSig = '';
   let soundSig = '';
   let liveBlock = 1;
-  let lastMusicSettings = { url: '', volume: 0.4, enabled: true };
+  let lastMusicSettings = { url: '', volume: 0.4, enabled: true, requestDiamonds: 50, skipSeq: 0 };
+  let musicPickSig = '';
   let musicPreviewOn = false;
   let musicPreviewPlayer = null;
   let musicPreviewSourceUrl = '';
@@ -238,7 +239,7 @@
   }
 
   // ── Musique de fond (playlist) ────────────────────────────────────────────
-  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (extraits de 30 s), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.';
+  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (titres complets via YouTube), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.';
 
   function updateMusicHint(text) {
     const hint = $('musicUrlHint');
@@ -281,7 +282,7 @@
         const src = info.kind === 'youtube'
           ? (info.youtubes[0].listId ? 'Playlist YouTube' : 'Vidéo YouTube')
           : info.kind === 'deezer'
-            ? deezerLabel + ' (extraits 30 s)'
+            ? deezerLabel + (dz && dz.kind === 'track' ? ' (lecture complète)' : ' (titres complets)')
             : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
         if (!m.enabled) {
           text = src + ' enregistrée • musique désactivée (coche « Activer la musique dans l\'overlay »).';
@@ -296,12 +297,42 @@
     if (cls) el.classList.add(cls);
   }
 
+  function renderMusicPickStatus(st) {
+    const el = $('musicPickStatus');
+    if (!el) return;
+    const s = (st && st.settings) || {};
+    const threshold = Math.max(0, Math.round(Number(s.music && s.music.requestDiamonds) || 0));
+    const picks = Array.isArray(st && st.musicPicks) ? st.musicPicks.filter(p => p && Number(p.credits) > 0) : [];
+    const req = st && st.activeMusicRequest;
+    const parts = [];
+    if (threshold > 0) {
+      parts.push('🎁 Cadeau ≥ ' + nf.format(threshold) + ' 💎 : le prochain message du viewer choisit la musique.');
+      if (picks.length) {
+        parts.push('En attente : ' + picks.map(p => '@' + (p.nickname || p.uniqueId) + (Number(p.credits) > 1 ? ' x' + p.credits : '')).join(', '));
+      }
+    } else {
+      parts.push('🎁 Choix de la musique par cadeau désactivé (mets un nombre de pièces > 0).');
+    }
+    if (req && req.title) {
+      const who = (req.user && (req.user.nickname || req.user.uniqueId)) || 'viewer';
+      parts.push('Dernier choix : @' + who + ' — ' + req.title + (req.author ? ' (' + req.author + ')' : ''));
+    }
+    const text = parts.join(' • ');
+    if (text === musicPickSig) return;
+    musicPickSig = text;
+    el.hidden = false;
+    el.textContent = text;
+    el.classList.add('custom');
+  }
+
   function syncMusicUI(settings) {
     const raw = settings && settings.music && typeof settings.music === 'object' ? settings.music : {};
     const m = {
       url: typeof raw.url === 'string' ? raw.url : '',
       volume: Number.isFinite(Number(raw.volume)) ? Math.max(0, Math.min(1, Number(raw.volume))) : 0.4,
       enabled: raw.enabled == null ? true : !!raw.enabled,
+      requestDiamonds: Number.isFinite(Number(raw.requestDiamonds)) ? Math.max(0, Math.round(Number(raw.requestDiamonds))) : 50,
+      skipSeq: Number.isFinite(Number(raw.skipSeq)) ? Math.max(0, Math.round(Number(raw.skipSeq))) : 0,
     };
     lastMusicSettings = m;
     const ta = $('musicUrl');
@@ -311,6 +342,8 @@
       range.value = String(m.volume);
       $('musicVolumeVal').textContent = Math.round(m.volume * 100) + ' %';
     }
+    const reqInput = $('musicRequestDiamonds');
+    if (reqInput && !isEditing(reqInput)) reqInput.value = String(m.requestDiamonds);
     const chk = $('musicEnabled');
     if (chk && !isEditing(chk)) chk.checked = m.enabled;
     updateMusicHint(ta ? ta.value : m.url);
@@ -380,7 +413,7 @@
           const res = await fetch('/api/deezer/resolve?url=' + encodeURIComponent(url), { cache: 'no-store' });
           let data = {};
           try { data = await res.json(); } catch { /* ignore */ }
-          if (!res.ok || !data.ok) throw new Error(data.error || 'Playlist Deezer introuvable ou sans extrait lisible.');
+          if (!res.ok || !data.ok) throw new Error(data.error || 'Playlist Deezer introuvable ou sans piste lisible.');
         } catch (e) {
           const msg = !e || !e.message || /failed to fetch|networkerror|load failed/i.test(e.message)
             ? 'Impossible de vérifier le lien Deezer (serveur injoignable).'
@@ -842,6 +875,7 @@
     renderCustomLogos(st);
     syncSoundsUI(st);
     syncMusicUI(settings);
+    renderMusicPickStatus(st);
 
     if (st.logoStats) {
       const ls = st.logoStats;
@@ -1223,6 +1257,37 @@
     if (musicPreviewOn) stopMusicPreview();
     else startMusicPreview();
   });
+  $('btnMusicNext').addEventListener('click', async () => {
+    try {
+      await API.post('/api/music/next');
+      if (musicPreviewOn && musicPreviewPlayer) {
+        try { musicPreviewPlayer.next(); } catch { /* ignore */ }
+      }
+      toast('Musique suivante ⏭', 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+  const musicReqDiamonds = $('musicRequestDiamonds');
+  if (musicReqDiamonds) {
+    musicReqDiamonds.addEventListener('input', () => {
+      let v = Math.round(Number(musicReqDiamonds.value));
+      if (!Number.isFinite(v)) v = 0;
+      v = Math.max(0, Math.min(1000000, v));
+      lastMusicSettings = { ...lastMusicSettings, requestDiamonds: v };
+      markBusy(musicReqDiamonds);
+      clearTimeout(musicReqDiamonds._timer);
+      musicReqDiamonds._timer = setTimeout(async () => {
+        try { await API.post('/api/settings', { music: { requestDiamonds: v } }); }
+        catch (err) { toast(err.message, 'err'); }
+        finally { unmarkBusySoon(musicReqDiamonds, 500); }
+      }, 250);
+    });
+    musicReqDiamonds.addEventListener('change', () => {
+      const v = Math.max(0, Math.min(1000000, Math.round(Number(musicReqDiamonds.value) || 0)));
+      musicReqDiamonds.value = String(v);
+    });
+  }
 
   $('musicVolume').addEventListener('input', (e) => {
     const el = e.target;

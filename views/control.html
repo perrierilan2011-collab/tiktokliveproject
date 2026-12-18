@@ -365,13 +365,13 @@
         <section class="card" id="musicCard">
           <div class="card-head"><h2>🎵 Musique de fond (playlist)</h2></div>
           <div class="hint mb">
-            Colle un lien de <b>playlist YouTube</b> / <b>YouTube Music</b> (ou une vidéo YouTube), une <b>playlist Deezer</b> (ou un titre / album Deezer) : la musique est lue en boucle dans l'overlay, avec le volume réglable en direct.
+            Colle un lien de <b>playlist YouTube</b> / <b>YouTube Music</b> (ou une vidéo YouTube), une <b>playlist Deezer</b> (ou un titre / album Deezer) : la musique est lue en boucle dans l'overlay, avec le volume réglable en direct. Les titres Deezer sont lus <b>en entier</b> (via YouTube, extrait 30 s seulement en secours). Tu peux passer à la <b>musique suivante</b> à tout moment.
             Tu peux aussi coller un ou plusieurs <b>liens audio directs</b> (.mp3, .wav, flux radio…), un par ligne.
           </div>
           <div class="field">
             <label for="musicUrl">Lien de la playlist</label>
             <textarea id="musicUrl" rows="2" placeholder="https://www.youtube.com/playlist?list=... ou https://www.deezer.com/fr/playlist/..." spellcheck="false" autocomplete="off"></textarea>
-            <div class="hint" id="musicUrlHint">Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (extraits de 30 s), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.</div>
+            <div class="hint" id="musicUrlHint">Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (titres complets via YouTube), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.</div>
           </div>
           <div class="music-controls">
             <div class="field">
@@ -380,18 +380,27 @@
             </div>
             <label class="check music-check"><input type="checkbox" id="musicEnabled" /> <span>Activer la musique dans l'overlay</span></label>
           </div>
+          <div class="field music-gift-field">
+            <div class="field-head"><label for="musicRequestDiamonds">🎁 Cadeau pour choisir la musique (pièces)</label></div>
+            <div class="music-gift-row">
+              <input type="number" id="musicRequestDiamonds" min="0" max="1000000" step="1" value="50" />
+              <span class="hint mb0">Si un viewer offre un cadeau d'au moins ce nombre de pièces (💎), son <b>prochain message</b> choisit la musique : le titre est joué et annoncé sur l'overlay. 0 = désactivé.</span>
+            </div>
+          </div>
           <div class="btn-row music-actions">
             <button class="btn secondary" id="btnMusicTest" type="button">▶ Écouter un aperçu</button>
+            <button class="btn secondary" id="btnMusicNext" type="button">⏭ Musique suivante</button>
             <button class="btn accent tiny" id="btnMusicSave" type="button">Enregistrer le lien</button>
           </div>
           <div class="sound-status" id="musicStatus">Aucune playlist configurée.</div>
+          <div class="sound-status" id="musicPickStatus" hidden></div>
           <div class="music-preview" id="musicPreview" hidden></div>
         </section>
 
         <!-- Simulateur -->
         <section class="card">
           <div class="card-head"><h2>🧪 Tester sans être en live</h2></div>
-          <div class="hint mb">Envoie de faux cadeaux et de faux messages pour vérifier l'overlay, les sons et les classements avant ton live.</div>
+          <div class="hint mb">Envoie de faux cadeaux et de faux messages pour vérifier l'overlay, les sons et les classements avant ton live. Pour tester le choix de la musique : envoie un cadeau d'au moins le nombre de pièces configuré, puis un message avec un nom de musique (ex. : Daft Punk Get Lucky).</div>
 
           <div class="sim-block">
             <h3>🎁 Cadeau de test</h3>

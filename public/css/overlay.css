@@ -306,6 +306,32 @@ html, body {
   animation: sheen 2.2s linear infinite;
 }
 .progress-hint { margin-top: 12px; text-align: center; font-size: 23px; font-weight: 600; color: rgba(255, 255, 255, 0.72); }
+.music-perk {
+  margin-top: 12px; padding: 9px 16px; border-radius: 18px;
+  background: rgba(255, 212, 59, 0.12); border: 1.5px solid rgba(255, 212, 59, 0.38);
+  color: #ffe9a6; font-size: 21px; font-weight: 800; text-align: center; line-height: 1.3;
+}
+.music-perk b { color: #fff; }
+.music-pick-banner {
+  margin-top: 10px; padding: 12px 18px; border-radius: 20px;
+  background: linear-gradient(135deg, rgba(62, 232, 143, 0.22), rgba(53, 230, 255, 0.18));
+  border: 2px solid rgba(62, 232, 143, 0.65);
+  color: #fff; font-size: 22px; font-weight: 800; text-align: center; line-height: 1.3;
+  box-shadow: 0 0 26px rgba(62, 232, 143, 0.25);
+  animation: pickPulse 1.6s ease-in-out infinite alternate;
+}
+.music-pick-banner b { color: #7dffb8; }
+@keyframes pickPulse {
+  from { box-shadow: 0 0 14px rgba(62, 232, 143, 0.22); }
+  to { box-shadow: 0 0 34px rgba(62, 232, 143, 0.5); }
+}
+.music-notice {
+  margin-top: 10px; padding: 10px 16px; border-radius: 18px;
+  background: rgba(14, 8, 40, 0.9); border: 2px solid rgba(168, 85, 247, 0.7);
+  color: #f3e8ff; font-size: 21px; font-weight: 700; text-align: center; line-height: 1.3;
+}
+.music-notice.error { border-color: rgba(255, 90, 120, 0.75); color: #ffd0d8; }
+.music-notice b { color: #ffd43b; }
 /* ---------- Bas : panneaux ---------- */
 .bottom {
   flex: 1;
@@ -490,6 +516,7 @@ html, body {
 .alert-diamonds { color: var(--yellow); }
 .alert-boost { color: #7dffb8; }
 .alert-thanks { color: #d8c9ff; }
+.alert-music { margin-top: 6px; font-size: 23px; font-weight: 800; color: #ffe27a; text-shadow: 0 0 18px rgba(255, 212, 59, 0.35); }
 .alert-emoji { font-size: 76px; line-height: 1; flex: none; z-index: 1; filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.4)); animation: emojiPop 0.9s ease-in-out infinite alternate; }
 @keyframes emojiPop {
   from { transform: scale(1) rotate(-8deg); }

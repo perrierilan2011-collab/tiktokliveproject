@@ -1,9 +1,12 @@
 /* Musique de fond (playlist YouTube / YouTube Music, playlist Deezer ou liens
    audio directs) partagée par l'overlay et l'aperçu du studio.
    - YouTube : API IFrame officielle (playlist ou vidéo en boucle, volume 0–100).
-   - Deezer : API publique via le serveur (/api/deezer/resolve + /api/deezer/preview/:id),
-     extraits MP3 officiels de 30 s lus en séquence et en boucle.
+   - Deezer : API publique via le serveur (/api/deezer/resolve) pour la liste
+     des titres, puis lecture complète via YouTube (/api/music/search) avec
+     repli sur l'extrait MP3 officiel de 30 s (/api/deezer/preview/:id).
    - Audio direct : <audio> séquentiel (plusieurs liens = playlist), boucle auto.
+   - Musique suivante : bouton du studio (compteur settings.music.skipSeq).
+   - Choix d'un viewer : playRequest() joue le titre choisi puis reprend la playlist.
    Le lecteur est piloté par les réglages serveur : { url, volume (0–1), enabled }. */
 (function () {
   'use strict';
@@ -128,10 +131,10 @@
       message = parsed.youtubes[0].listId ? 'Playlist YouTube détectée ✓' : 'Vidéo YouTube détectée ✓';
     } else if (parsed.kind === 'deezer') {
       const dz = parsed.deezers[0];
-      if (dz.shortUrl) message = 'Lien Deezer détecté ✓ (extraits de 30 s)';
-      else if (dz.kind === 'playlist') message = 'Playlist Deezer détectée ✓ (extraits de 30 s)';
-      else if (dz.kind === 'track') message = 'Titre Deezer détecté ✓ (extrait de 30 s)';
-      else message = 'Album Deezer détecté ✓ (extraits de 30 s)';
+      if (dz.shortUrl) message = 'Lien Deezer détecté ✓ (titres complets via YouTube)';
+      else if (dz.kind === 'playlist') message = 'Playlist Deezer détectée ✓ (titres complets via YouTube)';
+      else if (dz.kind === 'track') message = 'Titre Deezer détecté ✓ (lecture complète via YouTube)';
+      else message = 'Album Deezer détecté ✓ (titres complets via YouTube)';
     } else {
       message = parsed.audios.length > 1 ? parsed.audios.length + ' pistes audio détectées ✓' : 'Lien audio direct détecté ✓';
     }
@@ -179,6 +182,11 @@
     return ytApiPromise;
   }
 
+  const YT_PLAYER_VARS = {
+    autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1,
+    rel: 0, modestbranding: 1, iv_load_policy: 3,
+  };
+
   class Player {
     constructor(options) {
       const o = options || {};
@@ -192,13 +200,14 @@
       this.kind = 'none';
       this.wantPlay = false;
       this._parsed = { kind: 'none', youtubes: [], deezers: [], audios: [], invalid: [], unsupported: [] };
-      // YouTube
+      this._skipSeq = null;
+      // YouTube : playlist / vidéo
       this.yt = null;
       this.ytReady = false;
       this.ytGen = 0;
       this._ytStarted = false;
       this._ytLabel = 'Lecture YouTube';
-      // Audio direct / Deezer (même lecteur <audio> séquentiel)
+      // Audio direct (liens .mp3)
       this.audio = null;
       this.audioTracks = [];
       this.trackLabels = [];
@@ -207,8 +216,27 @@
       this._audioTriedProxy = false;
       this._audioFailCount = 0;
       this._blockedHandler = null;
+      // Deezer : liste de pistes + lecteur YouTube dédié + extrait de secours
       this.deezerInfo = null;
       this._deezerGen = 0;
+      this.deezerTracks = [];
+      this.deezerIndex = 0;
+      this._deezerFailCount = 0;
+      this.ytDz = null;
+      this.ytDzReady = false;
+      this._ytDzGen = 0;
+      this._ytDzCreating = false;
+      this._dzLoadedId = '';
+      this._dzLoadedItem = null;
+      this._dzLoadedBad = false;
+      this.dzAudio = null;
+      this._dzAudioSeq = 0;
+      // Choix de musique d'un viewer (prioritaire sur la playlist)
+      this._request = null;
+      this._requestGen = 0;
+      this._reqYt = null;
+      this._reqReady = false;
+      this._resumeAfterRequest = false;
       this.status = { state: 'idle', message: 'Aucune playlist configurée.' };
       this._updateDataset();
     }
@@ -216,12 +244,13 @@
     _sourceLabel() {
       if (this.kind === 'youtube') return this._ytLabel;
       if (this.kind === 'deezer') {
-        if (!this.audioTracks.length) return this.deezerInfo && this.deezerInfo.title ? 'Deezer : ' + this.deezerInfo.title : 'Deezer';
-        const label = this.trackLabels[this.audioIndex] || '';
-        const base = this.audioTracks.length > 1
-          ? 'Playlist Deezer ' + (this.audioIndex + 1) + '/' + this.audioTracks.length
-          : 'Extrait Deezer';
-        return label ? base + ' — ' + label : base;
+        if (!this.deezerTracks.length) return this.deezerInfo && this.deezerInfo.title ? 'Deezer : ' + this.deezerInfo.title : 'Deezer';
+        const item = this.deezerTracks[this.deezerIndex] || {};
+        const base = this.deezerTracks.length > 1
+          ? 'Playlist Deezer ' + (this.deezerIndex + 1) + '/' + this.deezerTracks.length
+          : 'Titre Deezer';
+        const suffix = item.mode === 'preview' ? ' (extrait 30 s)' : '';
+        return item.label ? base + ' — ' + item.label + suffix : base + suffix;
       }
       if (this.kind === 'audio') {
         return this.audioTracks.length > 1
@@ -239,10 +268,20 @@
       c.dataset.musicKind = this.kind;
       c.dataset.musicEnabled = this.enabled ? '1' : '0';
       c.dataset.musicVolume = String(Math.round(this.volume * 100));
-      c.dataset.musicTrack = (this.kind === 'audio' || this.kind === 'deezer') && this.audioTracks.length
-        ? (this.audioIndex + 1) + '/' + this.audioTracks.length
-        : '';
+      if (this.kind === 'deezer') {
+        c.dataset.musicTrack = this.deezerTracks.length
+          ? (this.deezerIndex + 1) + '/' + this.deezerTracks.length
+          : '';
+      } else if (this.kind === 'audio') {
+        c.dataset.musicTrack = this.audioTracks.length
+          ? (this.audioIndex + 1) + '/' + this.audioTracks.length
+          : '';
+      } else {
+        c.dataset.musicTrack = '';
+      }
       c.dataset.musicSource = this._sourceLabel();
+      c.dataset.musicRequest = this._request ? this._request.label : '';
+      c.dataset.musicRequestedBy = this._request ? this._request.requestedBy : '';
     }
 
     _setStatus(state, message) {
@@ -258,7 +297,7 @@
       }
     }
 
-    /** Applique les réglages { url, volume (0–1), enabled } (idempotent). */
+    /** Applique les réglages { url, volume (0–1), enabled, skipSeq? } (idempotent). */
     apply(settings) {
       const s = settings && typeof settings === 'object' ? settings : {};
       const raw = typeof s.url === 'string' ? s.url : '';
@@ -272,6 +311,7 @@
         this._applyVolume();
       }
 
+      const prevRaw = this.rawUrl;
       const parsed = parseSources(raw);
       const want = enabled && parsed.kind !== 'none';
       if (raw !== this.rawUrl) {
@@ -282,6 +322,19 @@
         this.wantPlay = want;
         if (want) this._resume(); else this._pause();
       }
+
+      // Musique suivante demandée depuis le studio (compteur incrémenté côté serveur).
+      if (s.skipSeq != null && Number.isFinite(Number(s.skipSeq))) {
+        const seq = Math.max(0, Math.round(Number(s.skipSeq)));
+        if (this._skipSeq === null) {
+          this._skipSeq = seq;
+        } else if (seq > this._skipSeq) {
+          this._skipSeq = seq;
+          if (raw === prevRaw) this.next();
+        } else if (seq < this._skipSeq) {
+          this._skipSeq = seq;
+        }
+      }
       this._updateDataset();
     }
 
@@ -290,8 +343,18 @@
         if (this.yt && this.ytReady) {
           try { this.yt.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
         }
-      } else if ((this.kind === 'audio' || this.kind === 'deezer') && this.audio) {
+      } else if (this.kind === 'audio' && this.audio) {
         try { this.audio.volume = this.volume; } catch { /* ignore */ }
+      } else if (this.kind === 'deezer') {
+        if (this.ytDz && this.ytDzReady) {
+          try { this.ytDz.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+        }
+        if (this.dzAudio) {
+          try { this.dzAudio.volume = this.volume; } catch { /* ignore */ }
+        }
+      }
+      if (this._reqYt && this._reqReady) {
+        try { this._reqYt.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
       }
       this._updateDataset();
     }
@@ -299,7 +362,13 @@
     _rebuild(parsed) {
       this._deezerGen++;
       this.deezerInfo = null;
+      this.deezerTracks = [];
+      this.deezerIndex = 0;
+      this._deezerFailCount = 0;
+      this._destroyRequest();
       this._destroyYouTube();
+      this._destroyDeezerYt();
+      this._destroyDeezerAudio();
       this._destroyAudio();
       this._parsed = parsed;
 
@@ -323,6 +392,13 @@
     }
 
     _resume() {
+      if (this._request) {
+        if (this._reqYt && this._reqReady) {
+          try { this._reqYt.playVideo(); } catch { /* ignore */ }
+        }
+        this._setStatus('loading', 'Reprise de la musique choisie…');
+        return;
+      }
       if (this.kind === 'youtube') {
         const src = this._parsed.youtubes && this._parsed.youtubes[0];
         if (!src) return;
@@ -332,23 +408,25 @@
         } else if (!this._ytStarted) {
           this._startYouTube(src);
         } else {
-          // API encore en cours de chargement : onReady lancera playVideo.
           this._setStatus('loading', 'Chargement de la playlist YouTube…');
         }
       } else if (this.kind === 'deezer') {
         const src = this._parsed.deezers && this._parsed.deezers[0];
-        if (!src) return;
-        const a = this.audio;
-        if (!a || !this.audioTracks.length) {
-          this._startDeezer(src);
+        if (!this.deezerTracks.length) {
+          if (src) this._startDeezer(src);
           return;
         }
-        if (!a.getAttribute('src') || a._dtlFailed) {
-          this._audioFailCount = 0;
-          this._loadAudioTrack(false);
-        } else {
-          this._playAudio();
+        const item = this.deezerTracks[this.deezerIndex];
+        if (!item) { this._playDeezerTrack(); return; }
+        if (item.mode === 'preview' && this.dzAudio) {
+          this._playDeezerAudioElement();
+          return;
         }
+        if (item.mode === 'yt' && item.yt && !item.ytFailed) {
+          this._playDeezerWithYt(item);
+          return;
+        }
+        this._playDeezerTrack();
       } else if (this.kind === 'audio') {
         const a = this.audio;
         if (!a) return;
@@ -362,20 +440,230 @@
     }
 
     _pause() {
+      if (this._request && this._reqYt && this._reqReady) {
+        try { this._reqYt.pauseVideo(); } catch { /* ignore */ }
+      }
       if (this.kind === 'youtube') {
         if (this.yt && this.ytReady) {
           try { this.yt.pauseVideo(); } catch { /* ignore */ }
         }
         this._setStatus('paused', 'Musique en pause');
-      } else if (this.kind === 'audio' || this.kind === 'deezer') {
+      } else if (this.kind === 'deezer') {
+        if (this.ytDz && this.ytDzReady) {
+          try { this.ytDz.pauseVideo(); } catch { /* ignore */ }
+        }
+        if (this.dzAudio) {
+          try { this.dzAudio.pause(); } catch { /* ignore */ }
+        }
+        this._setStatus('paused', 'Musique en pause');
+      } else if (this.kind === 'audio') {
         if (this.audio) {
           try { this.audio.pause(); } catch { /* ignore */ }
         }
         this._setStatus('paused', 'Musique en pause');
+      } else if (this._request) {
+        this._setStatus('paused', 'Musique en pause');
       }
     }
 
-    // ── YouTube ─────────────────────────────────────────────────────────────
+    _resumeUnderlying() {
+      const idleText = this.rawUrl ? 'Musique en pause' : 'Aucune playlist configurée.';
+      if (!this.wantPlay) {
+        this._setStatus(this.kind === 'none' && !this.rawUrl ? 'idle' : 'paused', idleText);
+        return;
+      }
+      if (this.kind === 'youtube') {
+        const src = this._parsed.youtubes && this._parsed.youtubes[0];
+        if (this.yt && this.ytReady) {
+          try { this.yt.playVideo(); } catch { /* ignore */ }
+          this._setStatus('loading', 'Reprise de la playlist YouTube…');
+        } else if (src && !this._ytStarted) {
+          this._startYouTube(src);
+        }
+      } else if (this.kind === 'deezer') {
+        const item = this.deezerTracks[this.deezerIndex];
+        if (item && item.mode === 'preview' && this.dzAudio) {
+          this._playDeezerAudioElement();
+        } else if (item && item.mode === 'yt' && item.yt && !item.ytFailed && this.ytDz && this.ytDzReady) {
+          try { this.ytDz.playVideo(); } catch { /* ignore */ }
+          this._setStatus('loading', 'Reprise de « ' + item.label + ' »…');
+        } else {
+          this._playDeezerTrack();
+        }
+      } else if (this.kind === 'audio') {
+        const a = this.audio;
+        if (a) {
+          if (!a.getAttribute('src') || a._dtlFailed) {
+            this._audioFailCount = 0;
+            this._loadAudioTrack(false);
+          } else {
+            this._playAudio();
+          }
+        }
+      } else {
+        this._setStatus(this.rawUrl ? 'paused' : 'idle', idleText);
+      }
+    }
+
+    /** Passe à la musique suivante (playlist YouTube, Deezer ou audio direct). */
+    next() {
+      const hadRequest = !!this._request;
+      if (hadRequest) {
+        this._destroyRequest();
+        this._updateDataset();
+      }
+      if (this.kind === 'youtube') {
+        if (!this.wantPlay) {
+          this._setStatus('paused', 'Musique en pause');
+          return;
+        }
+        if (this.yt && this.ytReady) {
+          const src = this._parsed.youtubes && this._parsed.youtubes[0];
+          if (src && src.listId) {
+            try {
+              this._setStatus('loading', 'Musique suivante…');
+              this.yt.nextVideo();
+              return;
+            } catch { /* ignore */ }
+          } else {
+            try {
+              this.yt.seekTo(0, true);
+              this.yt.playVideo();
+              this._setStatus('loading', 'Redémarrage de la vidéo YouTube…');
+              return;
+            } catch { /* ignore */ }
+          }
+        }
+        if (hadRequest) this._resumeUnderlying();
+        return;
+      }
+      if (this.kind === 'deezer') {
+        this._deezerNext(false);
+        return;
+      }
+      if (this.kind === 'audio') {
+        this._nextAudio(false);
+        return;
+      }
+      if (hadRequest) {
+        this._setStatus(this.rawUrl ? 'paused' : 'idle', this.rawUrl ? 'Musique en pause' : 'Aucune playlist configurée.');
+      }
+    }
+
+    /** Joue le titre choisi par un viewer, puis reprend la playlist ensuite. */
+    playRequest(info) {
+      const req = info && typeof info === 'object' ? info : null;
+      if (!req || !req.videoId || !VIDEO_ID_RE.test(String(req.videoId))) return false;
+      if (!this.container) return false;
+      this._destroyRequest();
+      const gen = ++this._requestGen;
+      const requestedBy = String(req.requestedBy || req.nickname || '').replace(/^@+/, '');
+      const title = String(req.title || 'Titre');
+      const author = String(req.author || '');
+      const label = title + (author ? ' — ' + author : '');
+      this._request = { id: String(req.id || ''), videoId: String(req.videoId), title, author, label, requestedBy };
+      this._resumeAfterRequest = !!this.wantPlay && this.kind !== 'none';
+      // Met la source de fond en pause pendant le titre choisi.
+      if (this.kind === 'youtube' && this.yt && this.ytReady) {
+        try { this.yt.pauseVideo(); } catch { /* ignore */ }
+      } else if (this.kind === 'deezer') {
+        if (this.ytDz && this.ytDzReady) { try { this.ytDz.pauseVideo(); } catch { /* ignore */ } }
+        if (this.dzAudio) { try { this.dzAudio.pause(); } catch { /* ignore */ } }
+      } else if (this.kind === 'audio' && this.audio) {
+        try { this.audio.pause(); } catch { /* ignore */ }
+      }
+      this._updateDataset();
+      this._setStatus('loading', 'Chargement du choix de ' + (requestedBy ? '@' + requestedBy : 'la musique') + ' : ' + label + '…');
+      loadYouTubeApi().then((YT) => {
+        if (gen !== this._requestGen || !this._request) return;
+        const host = document.createElement('div');
+        host.className = 'music-yt-host music-request-host';
+        // Dans l'aperçu du studio, le conteneur est visible : l'iframe y est intégrée.
+        this.container.appendChild(host);
+        try {
+          const pl = new YT.Player(host, {
+            width: this.ytWidth,
+            height: this.ytHeight,
+            videoId: req.videoId,
+            playerVars: { ...YT_PLAYER_VARS, loop: 0 },
+            events: {
+              onReady: (e) => {
+                if (gen !== this._requestGen || !this._request) {
+                  try { e.target.destroy(); } catch { /* ignore */ }
+                  return;
+                }
+                this._reqReady = true;
+                try { e.target.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+                try { e.target.playVideo(); } catch { /* ignore */ }
+              },
+              onStateChange: (e) => {
+                if (gen !== this._requestGen || !this._request) return;
+                const YTS = (window.YT && window.YT.PlayerState) || { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
+                if (e.data === YTS.PLAYING) {
+                  this._setStatus('playing', '🎵 ' + (requestedBy ? '@' + requestedBy + ' — ' : '') + label);
+                } else if (e.data === YTS.BUFFERING) {
+                  this._setStatus('loading', 'Chargement du choix de ' + (requestedBy ? '@' + requestedBy : 'la musique') + ' : ' + label + '…');
+                } else if (e.data === YTS.ENDED) {
+                  this._finishRequest(true);
+                }
+              },
+              onError: () => {
+                if (gen !== this._requestGen || !this._request) return;
+                this._finishRequest(false);
+              },
+            },
+          });
+          this._reqYt = pl;
+        } catch {
+          this._finishRequest(false);
+        }
+      }).catch(() => {
+        if (gen !== this._requestGen || !this._request) return;
+        this._finishRequest(false);
+      });
+      return true;
+    }
+
+    _destroyRequest() {
+      this._requestGen++;
+      if (this._reqYt) {
+        try { this._reqYt.destroy(); } catch { /* ignore */ }
+      }
+      this._reqYt = null;
+      this._reqReady = false;
+      this._request = null;
+      this._resumeAfterRequest = false;
+      if (this.container) {
+        try { this.container.querySelectorAll('.music-request-host').forEach(el => el.remove()); } catch { /* ignore */ }
+      }
+    }
+
+    _stopRequest(resume) {
+      if (!this._request) return;
+      const shouldResume = !!resume && !!this._resumeAfterRequest;
+      const wasNone = this.kind === 'none';
+      this._destroyRequest();
+      this._updateDataset();
+      if (shouldResume) this._resumeUnderlying();
+      else if (wasNone) this._setStatus(this.rawUrl ? 'paused' : 'idle', this.rawUrl ? 'Musique en pause' : 'Aucune playlist configurée.');
+    }
+
+    _finishRequest(ok) {
+      if (!this._request) return;
+      const shouldResume = !!this._resumeAfterRequest;
+      this._destroyRequest();
+      this._updateDataset();
+      if (shouldResume) {
+        this._resumeUnderlying();
+        if (!ok && this.kind === 'none') this._setStatus('error', 'Impossible de lire ce titre sur YouTube.');
+      } else if (ok) {
+        this._setStatus(this.rawUrl ? 'paused' : 'idle', this.rawUrl ? 'Musique en pause' : 'Aucune playlist configurée.');
+      } else {
+        this._setStatus('error', 'Impossible de lire ce titre sur YouTube.');
+      }
+    }
+
+    // ── YouTube (playlist / vidéo) ──────────────────────────────────────────
     _destroyYouTube() {
       this.ytGen++;
       this.ytReady = false;
@@ -435,10 +723,7 @@
         const host = document.createElement('div');
         host.className = 'music-yt-host';
         this.container.appendChild(host);
-        const playerVars = {
-          autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1,
-          rel: 0, modestbranding: 1, iv_load_policy: 3,
-        };
+        const playerVars = { ...YT_PLAYER_VARS };
         const config = {
           width: this.ytWidth,
           height: this.ytHeight,
@@ -466,12 +751,12 @@
               if (gen !== this.ytGen) return;
               const YTS = (window.YT && window.YT.PlayerState) || { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
               if (e.data === YTS.PLAYING) {
-                this._setStatus('playing', this._ytLabel);
+                if (!this._request) this._setStatus('playing', this._ytLabel);
               } else if (e.data === YTS.BUFFERING) {
-                if (this.status.state !== 'playing') this._setStatus('loading', 'Mise en mémoire tampon…');
+                if (!this._request && this.status.state !== 'playing') this._setStatus('loading', 'Mise en mémoire tampon…');
               } else if (e.data === YTS.PAUSED) {
-                if (!this.wantPlay) this._setStatus('paused', 'Musique en pause');
-              } else if (e.data === YTS.ENDED && this.wantPlay) {
+                if (!this.wantPlay && !this._request) this._setStatus('paused', 'Musique en pause');
+              } else if (e.data === YTS.ENDED && this.wantPlay && !this._request) {
                 try {
                   if (src.listId) e.target.playVideoAt(0);
                   else { e.target.seekTo(0, true); e.target.playVideo(); }
@@ -509,7 +794,7 @@
       });
     }
 
-    // ── Liens audio directs et playlists Deezer ────────────────────────────
+    // ── Liens audio directs ────────────────────────────────────────────────
     _destroyAudio() {
       if (this.audio) {
         try { this.audio.pause(); } catch { /* ignore */ }
@@ -523,52 +808,9 @@
       this._audioFailCount = 0;
     }
 
-    _startDeezer(src) {
-      const gen = ++this._deezerGen;
-      this.kind = 'deezer';
-      this.deezerInfo = null;
+    _startAudio(tracks, labels) {
       this._destroyAudio();
-      this._setStatus('loading', 'Chargement de la playlist Deezer…');
-      const query = src.shortUrl
-        || (src.kind === 'track'
-          ? 'https://www.deezer.com/track/' + src.id
-          : src.kind === 'album'
-            ? 'https://www.deezer.com/album/' + src.id
-            : 'https://www.deezer.com/playlist/' + src.id);
-      fetch('/api/deezer/resolve?url=' + encodeURIComponent(query), { cache: 'no-store' })
-        .then(async (res) => {
-          let data = {};
-          try { data = await res.json(); } catch { /* ignore */ }
-          if (!res.ok) throw new Error(data.error || 'Impossible de charger la playlist Deezer.');
-          return data;
-        })
-        .then((data) => {
-          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
-          const tracks = (Array.isArray(data.tracks) ? data.tracks : [])
-            .filter(t => t && t.id && t.hasPreview !== false);
-          if (!tracks.length) throw new Error("Aucun extrait lisible dans cette playlist Deezer.");
-          this.deezerInfo = {
-            id: String(data.id || ''),
-            kind: data.kind || 'playlist',
-            title: String(data.title || 'Deezer'),
-            trackCount: tracks.length,
-          };
-          const urls = tracks.map(t => '/api/deezer/preview/' + encodeURIComponent(t.id));
-          const labels = tracks.map(t => [t.artist, t.title].filter(Boolean).join(' — '));
-          this._startAudio(urls, 'deezer', labels);
-        })
-        .catch((err) => {
-          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
-          const raw = (err && err.message) || '';
-          const msg = !raw || /failed to fetch|networkerror|load failed/i.test(raw)
-            ? 'Impossible de joindre Deezer (vérifie ta connexion internet).'
-            : raw;
-          this._setStatus('error', msg);
-        });
-    }
-
-    _startAudio(tracks, kind, labels) {
-      this.kind = kind === 'deezer' ? 'deezer' : 'audio';
+      this.kind = 'audio';
       this.audioTracks = tracks.slice();
       this.trackLabels = Array.isArray(labels) ? labels.slice() : [];
       this.audioIndex = 0;
@@ -584,12 +826,13 @@
       });
       a.addEventListener('playing', () => {
         if (this.audio !== a || a._dtlSeq !== this._trackSeq) return;
+        if (this._request) return;
         this._audioFailCount = 0;
         this._setStatus('playing', this._sourceLabel());
       });
       a.addEventListener('pause', () => {
         if (this.audio !== a || a._dtlSeq !== this._trackSeq) return;
-        if (!this.wantPlay) this._setStatus('paused', 'Musique en pause');
+        if (!this.wantPlay && !this._request) this._setStatus('paused', 'Musique en pause');
       });
       a.addEventListener('error', () => {
         if (this.audio !== a || a._dtlSeq !== this._trackSeq) return;
@@ -598,7 +841,7 @@
       this.audio = a;
       this._updateDataset();
       if (this.wantPlay) {
-        this._setStatus('loading', this.kind === 'deezer' ? 'Chargement des extraits Deezer…' : 'Chargement de la musique…');
+        this._setStatus('loading', 'Chargement de la musique…');
         this._loadAudioTrack(false);
       } else {
         this._setStatus('paused', 'Musique en pause');
@@ -645,11 +888,20 @@
       if (this._blockedHandler) return;
       this._blockedHandler = () => {
         this._blockedHandler = null;
-        if (!this.wantPlay) return;
+        if (!this.wantPlay && !this._request) return;
+        if (this._request) {
+          if (this._reqYt && this._reqReady) { try { this._reqYt.playVideo(); } catch { /* ignore */ } }
+          return;
+        }
         if (this.kind === 'youtube') {
           if (this.yt && this.ytReady) { try { this.yt.playVideo(); } catch { /* ignore */ } }
-        } else if (this.kind === 'audio' || this.kind === 'deezer') {
+        } else if (this.kind === 'audio') {
           this._playAudio();
+        } else if (this.kind === 'deezer') {
+          const item = this.deezerTracks[this.deezerIndex];
+          if (item && item.mode === 'preview' && this.dzAudio) this._playDeezerAudioElement();
+          else if (item && item.mode === 'yt' && this.ytDz && this.ytDzReady) { try { this.ytDz.playVideo(); } catch { /* ignore */ } }
+          else this._playDeezerTrack();
         }
       };
       window.addEventListener('pointerdown', this._blockedHandler, { once: true, passive: true });
@@ -672,8 +924,6 @@
       this._audioFailCount++;
       if (this.audioTracks.length > 1 && this._audioFailCount < this.audioTracks.length) {
         this._nextAudio(true);
-      } else if (this.kind === 'deezer') {
-        this._setStatus('error', "Impossible de lire les extraits Deezer. Vérifie le lien de la playlist puis réessaie.");
       } else {
         this._setStatus('error', "Impossible de lire ce lien audio. Vérifie qu'il pointe vers un fichier .mp3 valide.");
       }
@@ -687,12 +937,370 @@
       this._loadAudioTrack(false);
     }
 
+    // ── Deezer : titres complets via YouTube, extrait 30 s en secours ──────
+    _destroyDeezerYt() {
+      this._ytDzGen++;
+      this.ytDzReady = false;
+      this._ytDzCreating = false;
+      this._dzLoadedId = '';
+      this._dzLoadedItem = null;
+      this._dzLoadedBad = false;
+      if (this.ytDz) {
+        try { this.ytDz.destroy(); } catch { /* ignore */ }
+      }
+      this.ytDz = null;
+      if (this.container) {
+        try { this.container.querySelectorAll('.music-yt-dz-host').forEach(el => el.remove()); } catch { /* ignore */ }
+      }
+    }
+
+    _destroyDeezerAudio() {
+      this._dzAudioSeq++;
+      if (this.dzAudio) {
+        try { this.dzAudio.pause(); } catch { /* ignore */ }
+        try { this.dzAudio.removeAttribute('src'); this.dzAudio.load(); } catch { /* ignore */ }
+        this.dzAudio = null;
+      }
+    }
+
+    _startDeezer(src) {
+      const gen = ++this._deezerGen;
+      this.kind = 'deezer';
+      this.deezerInfo = null;
+      this.deezerTracks = [];
+      this.deezerIndex = 0;
+      this._deezerFailCount = 0;
+      this._destroyDeezerYt();
+      this._destroyDeezerAudio();
+      this._setStatus('loading', 'Chargement de la playlist Deezer…');
+      const query = src.shortUrl
+        || (src.kind === 'track'
+          ? 'https://www.deezer.com/track/' + src.id
+          : src.kind === 'album'
+            ? 'https://www.deezer.com/album/' + src.id
+            : 'https://www.deezer.com/playlist/' + src.id);
+      fetch('/api/deezer/resolve?url=' + encodeURIComponent(query), { cache: 'no-store' })
+        .then(async (res) => {
+          let data = {};
+          try { data = await res.json(); } catch { /* ignore */ }
+          if (!res.ok) throw new Error(data.error || 'Impossible de charger la playlist Deezer.');
+          return data;
+        })
+        .then((data) => {
+          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+          const rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+          const tracks = rawTracks
+            .filter(t => t && t.title)
+            .map(t => ({
+              id: String(t.id || ''),
+              title: String(t.title || 'Titre'),
+              artist: String(t.artist || ''),
+              label: [t.artist, t.title].filter(Boolean).join(' — '),
+              duration: Number(t.duration) || 0,
+              hasPreview: t.hasPreview !== false && !!t.id,
+              yt: null,
+              ytFailed: false,
+              mode: '',
+            }));
+          if (!tracks.length) throw new Error("Aucune piste lisible dans cette playlist Deezer.");
+          this.deezerInfo = {
+            id: String(data.id || ''),
+            kind: data.kind || 'playlist',
+            title: String(data.title || 'Deezer'),
+            trackCount: tracks.length,
+          };
+          this.deezerTracks = tracks;
+          this.deezerIndex = 0;
+          this._updateDataset();
+          if (!this.wantPlay) { this._setStatus('paused', 'Musique en pause'); return; }
+          this._playDeezerTrack();
+        })
+        .catch((err) => {
+          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+          const raw = (err && err.message) || '';
+          const msg = !raw || /failed to fetch|networkerror|load failed/i.test(raw)
+            ? 'Impossible de joindre Deezer (vérifie ta connexion internet).'
+            : raw;
+          this._setStatus('error', msg);
+        });
+    }
+
+    _resolveDeezerYt(item) {
+      if (item.yt) return Promise.resolve(item.yt);
+      const q = [item.artist, item.title].filter(Boolean).join(' ').trim() || item.title;
+      return fetch('/api/music/search?q=' + encodeURIComponent(q), { cache: 'no-store' })
+        .then(async (res) => {
+          let data = {};
+          try { data = await res.json(); } catch { /* ignore */ }
+          if (!res.ok || !data.ok || !data.videoId) throw new Error(data.error || 'Titre introuvable sur YouTube.');
+          return {
+            videoId: String(data.videoId),
+            title: String(data.title || item.title),
+            author: String(data.author || item.artist || ''),
+            url: String(data.url || ('https://www.youtube.com/watch?v=' + data.videoId)),
+          };
+        });
+    }
+
+    _playDeezerTrack() {
+      if (!this.deezerTracks.length) return;
+      const gen = this._deezerGen;
+      const item = this.deezerTracks[this.deezerIndex];
+      if (!item) return;
+      this._destroyDeezerAudio();
+      this._updateDataset();
+      if (!this.wantPlay) { this._setStatus('paused', 'Musique en pause'); return; }
+      if (this._request) return;
+      if (item.ytFailed) {
+        this._playDeezerPreviewOrSkip(item);
+        return;
+      }
+      if (item.yt && item.yt.videoId) {
+        this._playDeezerWithYt(item);
+        return;
+      }
+      if (this.ytDz && this.ytDzReady) {
+        try { this.ytDz.pauseVideo(); } catch { /* ignore */ }
+      }
+      this._setStatus('loading', 'Recherche de « ' + (item.label || item.title) + ' » pour la lecture complète…');
+      this._resolveDeezerYt(item).then((info) => {
+        if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+        if (this.deezerTracks[this.deezerIndex] !== item) return;
+        item.yt = info;
+        if (!this.wantPlay || this._request) return;
+        this._playDeezerWithYt(item);
+      }).catch(() => {
+        if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+        if (this.deezerTracks[this.deezerIndex] !== item) return;
+        item.ytFailed = true;
+        if (!this.wantPlay || this._request) return;
+        this._playDeezerPreviewOrSkip(item);
+      });
+    }
+
+    _playDeezerWithYt(item) {
+      if (!this.wantPlay || this._request) return;
+      const info = item.yt;
+      if (!info || !info.videoId) { this._playDeezerPreviewOrSkip(item); return; }
+      item.mode = 'yt';
+      this._destroyDeezerAudio();
+      this._updateDataset();
+      if (this.ytDz && this.ytDzReady) {
+        try { this.ytDz.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+        if (this._dzLoadedId !== info.videoId || this._dzLoadedBad) {
+          this._dzLoadedId = info.videoId;
+          this._dzLoadedItem = item;
+          this._dzLoadedBad = false;
+          this._setStatus('loading', 'Chargement de « ' + (item.label || item.title) + ' »…');
+          try {
+            this.ytDz.loadVideoById(info.videoId);
+          } catch {
+            item.ytFailed = true;
+            this._destroyDeezerYt();
+            this._playDeezerPreviewOrSkip(item);
+          }
+        } else {
+          this._dzLoadedItem = item;
+          this._setStatus('loading', 'Lecture de « ' + (item.label || item.title) + ' »…');
+          try { this.ytDz.playVideo(); } catch { /* ignore */ }
+        }
+        return;
+      }
+      if (this._ytDzCreating) return;
+      if (!this.container) return;
+      this._ytDzCreating = true;
+      const ytGen = this._ytDzGen;
+      const gen = this._deezerGen;
+      this._setStatus('loading', 'Chargement du lecteur YouTube…');
+      loadYouTubeApi().then((YT) => {
+        if (ytGen !== this._ytDzGen || gen !== this._deezerGen || this.kind !== 'deezer') return;
+        this._ytDzCreating = false;
+        const cur = this.deezerTracks[this.deezerIndex];
+        if (!cur || cur !== item || cur.mode !== 'yt' || !cur.yt) return;
+        const host = document.createElement('div');
+        host.className = 'music-yt-host music-yt-dz-host';
+        this.container.appendChild(host);
+        this._dzLoadedId = cur.yt.videoId;
+        this._dzLoadedItem = cur;
+        this._dzLoadedBad = false;
+        try {
+          const pl = new YT.Player(host, {
+            width: this.ytWidth,
+            height: this.ytHeight,
+            videoId: cur.yt.videoId,
+            playerVars: { ...YT_PLAYER_VARS },
+            events: {
+              onReady: (e) => {
+                if (ytGen !== this._ytDzGen || this.kind !== 'deezer' || this.ytDz !== pl) {
+                  try { e.target.destroy(); } catch { /* ignore */ }
+                  return;
+                }
+                this.ytDzReady = true;
+                this._fixYtIframe(host, 'Musique Deezer YouTube');
+                try { e.target.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+                if (this.wantPlay && !this._request) {
+                  try { e.target.playVideo(); } catch { /* ignore */ }
+                } else if (!this.wantPlay) {
+                  this._setStatus('paused', 'Musique en pause');
+                }
+              },
+              onStateChange: (e) => {
+                if (ytGen !== this._ytDzGen || this.ytDz !== pl) return;
+                const YTS = (window.YT && window.YT.PlayerState) || { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
+                if (e.data === YTS.PLAYING) {
+                  this._deezerFailCount = 0;
+                  if (!this._request) this._setStatus('playing', this._sourceLabel());
+                } else if (e.data === YTS.BUFFERING) {
+                  if (!this._request && this.status.state !== 'playing') this._setStatus('loading', 'Mise en mémoire tampon…');
+                } else if (e.data === YTS.PAUSED) {
+                  if (!this.wantPlay && !this._request) this._setStatus('paused', 'Musique en pause');
+                } else if (e.data === YTS.ENDED && this.wantPlay && !this._request) {
+                  const curNow = this.deezerTracks[this.deezerIndex];
+                  if (curNow && curNow.mode === 'yt' && curNow === this._dzLoadedItem && curNow.yt && curNow.yt.videoId === this._dzLoadedId) {
+                    this._deezerNext(false);
+                  }
+                }
+              },
+              onError: () => {
+                if (ytGen !== this._ytDzGen || this.ytDz !== pl) return;
+                const curNow = this.deezerTracks[this.deezerIndex];
+                if (!curNow) return;
+                curNow.ytFailed = true;
+                curNow.mode = '';
+                this._dzLoadedBad = true;
+                try { pl.pauseVideo(); } catch { /* ignore */ }
+                if (this.wantPlay && !this._request) this._playDeezerPreviewOrSkip(curNow);
+              },
+            },
+          });
+          this.ytDz = pl;
+        } catch {
+          this._ytDzCreating = false;
+          cur.ytFailed = true;
+          cur.mode = '';
+          this._playDeezerPreviewOrSkip(cur);
+        }
+      }).catch(() => {
+        if (ytGen !== this._ytDzGen || gen !== this._deezerGen || this.kind !== 'deezer') return;
+        this._ytDzCreating = false;
+        const cur = this.deezerTracks[this.deezerIndex];
+        if (cur) {
+          cur.ytFailed = true;
+          cur.mode = '';
+          this._playDeezerPreviewOrSkip(cur);
+        }
+      });
+    }
+
+    _fixYtIframe(root, title) {
+      try {
+        const f = (root && root.querySelector && root.querySelector('iframe'))
+          || (this.container && this.container.querySelector('iframe'));
+        if (f) {
+          f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+          if (title) f.setAttribute('title', title);
+        }
+      } catch { /* ignore */ }
+    }
+
+    _playDeezerPreviewOrSkip(item) {
+      this._destroyDeezerAudio();
+      if (item && item.hasPreview && item.id) {
+        this._playDeezerPreview(item);
+        return;
+      }
+      this._deezerAdvanceAfterFailure();
+    }
+
+    _playDeezerAudioElement() {
+      const a = this.dzAudio;
+      if (!a) return;
+      const seq = a._dtlDzSeq;
+      try {
+        const p = a.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch((err) => {
+            if (this.dzAudio !== a || a._dtlDzSeq !== seq) return;
+            const name = (err && err.name) || '';
+            if (name === 'NotAllowedError') {
+              this._armUnlock();
+              this._setStatus('blocked', 'Lecture bloquée par le navigateur : clique sur la page pour lancer la musique.');
+            } else if (name !== 'AbortError') {
+              this._deezerAdvanceAfterFailure();
+            }
+          });
+        }
+      } catch {
+        this._deezerAdvanceAfterFailure();
+      }
+    }
+
+    _playDeezerPreview(item) {
+      if (!this.wantPlay || this._request) return;
+      item.mode = 'preview';
+      this._destroyDeezerAudio();
+      const a = new Audio();
+      a.preload = 'auto';
+      a.volume = this.volume;
+      const seq = ++this._dzAudioSeq;
+      a._dtlDzSeq = seq;
+      a.addEventListener('playing', () => {
+        if (this.dzAudio !== a || a._dtlDzSeq !== seq) return;
+        this._deezerFailCount = 0;
+        if (!this._request) this._setStatus('playing', this._sourceLabel());
+      });
+      a.addEventListener('pause', () => {
+        if (this.dzAudio !== a || a._dtlDzSeq !== seq) return;
+        if (!this.wantPlay && !this._request) this._setStatus('paused', 'Musique en pause');
+      });
+      a.addEventListener('ended', () => {
+        if (this.dzAudio !== a || a._dtlDzSeq !== seq) return;
+        this._deezerNext(false);
+      });
+      a.addEventListener('error', () => {
+        if (this.dzAudio !== a || a._dtlDzSeq !== seq) return;
+        this._deezerAdvanceAfterFailure();
+      });
+      this.dzAudio = a;
+      this._updateDataset();
+      this._setStatus('loading', "Lecture de l'extrait de « " + (item.label || item.title) + ' »…');
+      a.src = '/api/deezer/preview/' + encodeURIComponent(item.id);
+      this._playDeezerAudioElement();
+    }
+
+    _deezerAdvanceAfterFailure() {
+      this._deezerFailCount++;
+      if (this._deezerFailCount >= Math.max(1, this.deezerTracks.length)) {
+        this._setStatus('error', "Impossible de lire cette playlist Deezer (titres introuvables sur YouTube et sans extrait).");
+        return;
+      }
+      this._deezerNext(true);
+    }
+
+    _deezerNext(failed) {
+      if (!this.deezerTracks.length) return;
+      if (!failed) this._deezerFailCount = 0;
+      this.deezerIndex = (this.deezerIndex + 1) % this.deezerTracks.length;
+      this._destroyDeezerAudio();
+      this._updateDataset();
+      if (!this.wantPlay) {
+        this._setStatus('paused', 'Musique en pause');
+        return;
+      }
+      this._playDeezerTrack();
+    }
+
     destroy() {
       this.wantPlay = false;
       this.rawUrl = '';
       this._deezerGen++;
       this.deezerInfo = null;
+      this.deezerTracks = [];
+      this.deezerIndex = 0;
+      this._destroyRequest();
       this._destroyYouTube();
+      this._destroyDeezerYt();
+      this._destroyDeezerAudio();
       this._destroyAudio();
       if (this._blockedHandler) {
         window.removeEventListener('pointerdown', this._blockedHandler);

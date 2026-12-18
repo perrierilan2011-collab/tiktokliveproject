@@ -16,6 +16,7 @@ const { EventLog } = require('./lib/event-log');
 const { buildState } = require('./lib/state');
 const { Game } = require('./lib/game');
 const deezer = require('./lib/deezer');
+const youtube = require('./lib/youtube');
 
 // Un seul processus Node sert tout : pages, API, WebSocket, moteur du jeu et
 // connexion TikTok réelle. C'est vrai en local, sur Render/Docker et sur Vercel
@@ -144,7 +145,48 @@ setInterval(() => {
 }, 400);
 
 game.on('change', scheduleBroadcast);
+
+// Résout le choix de musique d'un viewer (titré gagné par un cadeau) puis
+// diffuse l'événement musicPlay à l'overlay (ou une erreur claire).
+async function handleMusicRequest(evt) {
+  const user = evt && evt.user ? evt.user : {};
+  const nickname = user.nickname || user.uniqueId || 'viewer';
+  const query = String((evt && evt.query) || '').trim();
+  try {
+    const result = await youtube.resolveMusicInput(query);
+    const request = {
+      id: (evt && evt.requestId) || ('mr' + Date.now().toString(36)),
+      user: { uniqueId: user.uniqueId || '', nickname, avatar: user.avatar || '' },
+      query,
+      videoId: result.videoId,
+      title: result.title,
+      author: result.author || '',
+      url: result.url || ('https://www.youtube.com/watch?v=' + result.videoId),
+      duration: Number(result.duration) || 0,
+      at: Date.now(),
+    };
+    game.setActiveMusicRequest({ ...request, status: 'playing' });
+    game.pushSystem(`🎵 @${nickname} a choisi : ${result.title}${result.author ? ' — ' + result.author : ''}`);
+    game.emit('event', { type: 'musicPlay', request });
+    game.emit('change');
+  } catch (err) {
+    const msg = (err && err.message) || 'Aucune musique trouvée.';
+    game.pushSystem(`❌ @${nickname} : ${msg}`);
+    game.emit('event', {
+      type: 'musicRequestError',
+      user: { uniqueId: user.uniqueId || '', nickname, avatar: user.avatar || '' },
+      query,
+      error: msg,
+    });
+    game.emit('change');
+  }
+}
+
 game.on('event', event => {
+  if (event && event.type === 'musicRequest') {
+    handleMusicRequest(event).catch(err => console.error('[musique] demande:', err));
+    return;
+  }
   const entry = eventLog.push(event);
   broadcastEventLocal(entry);
   scheduleBroadcast();
@@ -181,7 +223,7 @@ function updateSettings(patch = {}) {
   if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
   if (patch.music && typeof patch.music === 'object') {
     next.music = next.music && typeof next.music === 'object' ? next.music : {};
-    for (const k of ['url', 'volume', 'enabled']) {
+    for (const k of ['url', 'volume', 'enabled', 'requestDiamonds']) {
       if (patch.music[k] !== undefined) next.music[k] = patch.music[k];
     }
   }
@@ -215,6 +257,11 @@ function updateSettings(patch = {}) {
   store.settings = sanitizeSettings(next);
   store.saveSettings();
   game.settings = store.settings;
+  // Changer de playlist ou couper la musique annule le rattrapage d'une
+  // ancienne demande de musique (évite de rejouer un titre sur un nouvel overlay).
+  if (patch.music && (patch.music.url !== undefined || patch.music.enabled === false)) {
+    game.activeMusicRequest = null;
+  }
   tiktok.autoReconnect = store.settings.tiktok.autoReconnect;
   game.reanchor();
   scheduleBroadcast();
@@ -386,7 +433,7 @@ app.post('/api/simulate/gift', asyncRoute(async (req, res) => {
   res.json({ ok: true, ...result });
 }));
 
-// ── Musique Deezer (API publique, extraits 30 s) ────────────────────────────
+// ── Musique Deezer (API publique, lecture complète via YouTube) ─────────────
 app.get('/api/deezer/resolve', asyncRoute(async (req, res) => {
   try {
     const data = await deezer.resolveDeezer(String(req.query.url || ''));
@@ -396,6 +443,7 @@ app.get('/api/deezer/resolve', asyncRoute(async (req, res) => {
   }
 }));
 
+// Extrait 30 s de secours (si le titre n'est pas lisible en entier sur YouTube).
 app.get('/api/deezer/preview/:id', asyncRoute(async (req, res) => {
   try {
     const url = await deezer.getPreviewUrl(String(req.params.id || ''));
@@ -404,6 +452,29 @@ app.get('/api/deezer/preview/:id', asyncRoute(async (req, res) => {
   } catch (err) {
     res.status(404).json({ error: (err && err.message) || 'Extrait Deezer indisponible.' });
   }
+}));
+
+// Recherche YouTube (titres complets pour les playlists Deezer + choix des viewers).
+app.get('/api/music/search', asyncRoute(async (req, res) => {
+  try {
+    const result = await youtube.searchYouTube(String(req.query.q || ''));
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: (err && err.message) || 'Recherche musique impossible.' });
+  }
+}));
+
+// Musique suivante : incrémente le compteur écouté par l'overlay.
+app.post('/api/music/next', asyncRoute(async (req, res) => {
+  const next = JSON.parse(JSON.stringify(store.settings));
+  next.music = next.music && typeof next.music === 'object' ? next.music : {};
+  next.music.skipSeq = (Number(next.music.skipSeq) || 0) + 1;
+  store.settings = sanitizeSettings(next);
+  store.saveSettings();
+  game.settings = store.settings;
+  game.activeMusicRequest = null;
+  scheduleBroadcast();
+  res.json({ ok: true, skipSeq: store.settings.music.skipSeq });
 }));
 
 // ── Logos ───────────────────────────────────────────────────────────────────

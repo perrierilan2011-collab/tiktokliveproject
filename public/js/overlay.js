@@ -41,6 +41,9 @@
   const connBadge = $('connBadge');
   const bottom = $('bottom');
   const catBadge = $('catBadge');
+  const musicPerk = $('musicPerk');
+  const musicPickBanner = $('musicPickBanner');
+  const musicNotice = $('musicNotice');
 
   // ── Mise en page personnalisée + mode éditeur (iframe du studio) ──────────
   const EDITOR = new URLSearchParams(location.search).get('editor') === '1';
@@ -267,6 +270,70 @@
   const musicPlayer = (!EDITOR && window.LiveMusic)
     ? new window.LiveMusic.Player({ container: $('musicLayer') })
     : null;
+  // Choix de musique des viewers (cadeau >= seuil) : déduplication par id.
+  const handledMusicRequests = new Set();
+  let musicNoticeTimer = null;
+  let musicPerkSig = '';
+
+  function maybePlayMusicRequest(req) {
+    if (!req || !req.id || !req.videoId || !musicPlayer) return false;
+    const mcfg = state && state.settings && state.settings.music;
+    if (mcfg && mcfg.enabled === false) return false;
+    if (handledMusicRequests.has(req.id)) return false;
+    handledMusicRequests.add(req.id);
+    if (handledMusicRequests.size > 40) {
+      const first = handledMusicRequests.values().next().value;
+      if (first !== undefined) handledMusicRequests.delete(first);
+    }
+    const user = req.user || {};
+    return musicPlayer.playRequest({
+      id: req.id,
+      videoId: req.videoId,
+      title: req.title,
+      author: req.author,
+      requestedBy: user.nickname || user.uniqueId || '',
+    });
+  }
+
+  function showMusicNotice(html, cls, ms) {
+    if (!musicNotice) return;
+    if (musicNoticeTimer) { clearTimeout(musicNoticeTimer); musicNoticeTimer = null; }
+    musicNotice.className = 'music-notice' + (cls ? ' ' + cls : '');
+    musicNotice.innerHTML = html;
+    musicNotice.hidden = false;
+    if (ms > 0) {
+      musicNoticeTimer = setTimeout(() => {
+        musicNoticeTimer = null;
+        musicNotice.hidden = true;
+        musicNotice.innerHTML = '';
+      }, ms);
+    }
+  }
+
+  function renderMusicPerk(st) {
+    if (!musicPerk || !musicPickBanner) return;
+    const s = st.settings || {};
+    const music = s.music || {};
+    const threshold = Math.max(0, Math.round(Number(music.requestDiamonds) || 0));
+    const picks = Array.isArray(st.musicPicks) ? st.musicPicks.filter(p => p && Number(p.credits) > 0) : [];
+    const perkOn = threshold > 0 && music.enabled !== false;
+    const perkHtml = perkOn
+      ? '🎁 <b>' + nf.format(threshold) + ' pièces</b> = <b>choisis la musique</b> dans ton prochain message 💬'
+      : '';
+    const top = perkOn ? (picks[0] || null) : null;
+    let pickHtml = '';
+    if (top) {
+      const extra = picks.length > 1 ? ' (+' + (picks.length - 1) + ' autre' + (picks.length > 2 ? 's' : '') + ')' : '';
+      pickHtml = '🎵 <b>@' + esc(top.nickname || top.uniqueId || 'viewer') + '</b> peut choisir la musique ! Écris le nom du titre dans le chat' + extra;
+    }
+    const sig = perkHtml + '|' + pickHtml;
+    if (sig === musicPerkSig) return;
+    musicPerkSig = sig;
+    musicPerk.hidden = !perkHtml;
+    musicPerk.innerHTML = perkHtml;
+    musicPickBanner.hidden = !pickHtml;
+    musicPickBanner.innerHTML = pickHtml;
+  }
 
   let state = null;
   let serverOffset = 0;
@@ -364,6 +431,7 @@
     stage.classList.toggle('bg-transparent', st.settings.background === 'transparent');
     stage.classList.toggle('bg-gradient', st.settings.background !== 'transparent');
     if (musicPlayer) musicPlayer.apply((st.settings && st.settings.music) || {});
+    renderMusicPerk(st);
 
     $('roundNum').textContent = '#' + (st.round || 0);
     $('cardRound').textContent = '#' + (st.round || 0);
@@ -436,8 +504,20 @@
     renderGuessBoard(st.guessBoard || []);
     if (layout.chat.visible || EDITOR) renderChat(st.chat || []);
 
-    // événements récents (alertes cadeaux, gagnant) puis rendu de la progression
+    // événements récents (alertes cadeaux, gagnant, musique choisie) puis rendu de la progression
     ingestEvents(st.events);
+    // Rattrapage si l'overlay vient de se connecter juste après une demande de musique.
+    const activeReq = st.activeMusicRequest;
+    if (activeReq && activeReq.status === 'playing' && activeReq.videoId) {
+      const age = Date.now() + serverOffset - (Number(activeReq.at) || 0);
+      if (age >= -5000 && age < 30000) {
+        if (maybePlayMusicRequest(activeReq)) {
+          const u = activeReq.user || {};
+          const who = u.nickname || u.uniqueId || 'un viewer';
+          showMusicNotice('🎵 <b>@' + esc(who) + '</b> a choisi : <b>' + esc(activeReq.title || 'Musique') + '</b>' + (activeReq.author ? ' — ' + esc(activeReq.author) : ''), 'play', 9000);
+        }
+      }
+    }
     if (window.ServerCheck) window.ServerCheck.noteState();
     applyLiveProgress(true);
   }
@@ -604,6 +684,9 @@
     const boostTxt = evt.boostPct > 0
       ? `<span class="alert-boost">⚡ Révélation +${fmtPct(evt.boostPct)} %</span>`
       : `<span class="alert-thanks">Merci pour le soutien ! 💜</span>`;
+    const pickTxt = evt.musicPickEarned
+      ? `<div class="alert-music">🎵 Choisis la musique dans ton prochain message !</div>`
+      : '';
     const el = document.createElement('div');
     el.className = `gift-alert tier-${tier}`;
     el.innerHTML = `
@@ -612,6 +695,7 @@
         <div class="alert-top"><span class="alert-user">@${esc(evt.user && evt.user.nickname || 'viewer')}</span> a envoyé</div>
         <div class="alert-gift"><span class="alert-gift-name">${esc(evt.giftName || 'Cadeau')}</span><span class="alert-count">x${evt.count || 1}</span></div>
         <div class="alert-bottom"><span class="alert-diamonds">💎 ${nf.format(evt.totalDiamonds || 0)}</span>${boostTxt}</div>
+        ${pickTxt}
       </div>
       <div class="alert-emoji">${TIER_EMOJI[tier]}</div>`;
     giftAlerts.appendChild(el);
@@ -641,7 +725,8 @@
     alertBusy = true;
     const evt = giftQueue.shift();
     showGiftAlert(evt);
-    const dur = evt.tier >= 3 ? 4300 : evt.tier === 2 ? 3400 : 2900;
+    const baseDur = evt.tier >= 3 ? 4300 : evt.tier === 2 ? 3400 : 2900;
+    const dur = baseDur + (evt.musicPickEarned ? 800 : 0);
     setTimeout(() => {
       hideGiftAlert();
       setTimeout(() => { alertBusy = false; processGiftQueue(); }, 300);
@@ -657,6 +742,19 @@
       window.LiveAudio.unlock();
       if (state) window.LiveAudio.play('win', 0, state.sounds);
       burstConfetti(170, { x: 540, y: 500, spread: 380 });
+    } else if (evt.type === 'musicPlay') {
+      const req = evt.request || null;
+      if (req) {
+        const user = req.user || {};
+        const who = user.nickname || user.uniqueId || 'un viewer';
+        maybePlayMusicRequest(req);
+        if (window.LiveAudio) { try { window.LiveAudio.unlock(); } catch { /* ignore */ } }
+        showMusicNotice('🎵 <b>@' + esc(who) + '</b> a choisi : <b>' + esc(req.title || 'Musique') + '</b>' + (req.author ? ' — ' + esc(req.author) : ''), 'play', 9000);
+      }
+    } else if (evt.type === 'musicRequestError') {
+      const user = evt.user || {};
+      const who = user.nickname || user.uniqueId || 'viewer';
+      showMusicNotice('❌ <b>@' + esc(who) + '</b> : ' + esc(evt.error || 'Musique introuvable.'), 'error', 8000);
     }
   }
 
