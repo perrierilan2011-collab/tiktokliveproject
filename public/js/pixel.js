@@ -1,5 +1,5 @@
 /* Rendu pixelisé partagé entre l'overlay et le studio.
-   Le canvas peut avoir une résolution élevée (ex. 1440×1440 pour l'overlay) :
+   Le canvas peut avoir une résolution élevée (ex. 2048×2048 pour l'overlay) :
    la taille de bloc reste exprimée sur la base visuelle 720 px afin que la
    pixelisation soit identique quel que soit le nombre de pixels du canvas. */
 (function () {

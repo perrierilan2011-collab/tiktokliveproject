@@ -85,13 +85,12 @@
       renderer.block = 17;
       renderer.draw(17);
       if (bar) bar.style.width = '56%';
-      if (hint) hint.textContent = 'Révélation 56% — 💎 les cadeaux accélèrent !';
+      if (hint) hint.textContent = 'Révélation 56% — 💬 Écris ta réponse dans le chat !';
       return;
     }
 
-    // Chronologie : 0 → 42 % (4,2 s) · boost cadeau → 68 % (0,5 s) · → 100 % (3,9 s) · pause (2,9 s)
-    const T_BOOST = 4200;
-    const T_BOOST_END = 4700;
+    // Chronologie : 0 → 100 % en 8,6 s · pause (2,9 s) ; un cadeau passe vers 4,2 s.
+    const T_GIFT = 4200;
     const T_FULL = 8600;
     const CYCLE = 11500;
     let cycleStart = performance.now();
@@ -107,18 +106,7 @@
         lastHint = '';
       }
 
-      let p;
-      if (t < T_BOOST) {
-        p = 0.42 * (t / T_BOOST);
-      } else if (t < T_BOOST_END) {
-        const k = (t - T_BOOST) / (T_BOOST_END - T_BOOST);
-        p = 0.42 + 0.26 * (1 - Math.pow(1 - k, 2));
-      } else if (t < T_FULL) {
-        p = 0.68 + 0.32 * ((t - T_BOOST_END) / (T_FULL - T_BOOST_END));
-      } else {
-        p = 1;
-      }
-
+      const p = t < T_FULL ? Math.min(1, t / T_FULL) : 1;
       const pct = Math.round(p * 100);
       const block = Math.max(1, 1 + Math.round(49 * (1 - p)));
       if (block !== lastBlock) {
@@ -128,15 +116,14 @@
       if (bar) bar.style.width = pct + '%';
 
       let text;
-      if (t >= T_FULL) text = '🏆 Bravo @Léa ! +186 pts';
-      else if (t >= T_BOOST) text = `Révélation ${pct}% — ⚡ boost cadeau +26 %`;
-      else text = `Révélation ${pct}% — 💎 les cadeaux accélèrent !`;
+      if (t >= T_FULL) text = '🥇 Premier trouveur : @Léa • Netflix';
+      else text = `Révélation ${pct}% — 💬 Écris ta réponse dans le chat !`;
       if (text !== lastHint) {
         hint.textContent = text;
         lastHint = text;
       }
 
-      if (giftPop) giftPop.classList.toggle('show', t >= T_BOOST && t < T_BOOST + 2600);
+      if (giftPop) giftPop.classList.toggle('show', t >= T_GIFT && t < T_GIFT + 2600);
 
       requestAnimationFrame(frame);
     }

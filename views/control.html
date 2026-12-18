@@ -102,12 +102,12 @@
             <div class="field">
               <div class="field-head"><label for="setNextDelay">Délai avant le logo suivant</label><span class="val" data-val-for="nextDelay">6 s</span></div>
               <input type="range" id="setNextDelay" data-setting="nextDelay" min="2" max="30" step="1" />
-              <div class="hint">Temps d'affichage de la réponse / du gagnant.</div>
+              <div class="hint">Temps d'affichage de la réponse et du premier trouveur.</div>
             </div>
             <div class="field">
-              <div class="field-head"><label for="setBoost">Bonus par diamant</label><span class="val" data-val-for="boostPerDiamond">0,25 %</span></div>
-              <input type="range" id="setBoost" data-setting="boostPerDiamond" min="0" max="2" step="0.05" />
-              <div class="hint" id="boostHint">Un cadeau de 100 💎 ajoute 25 % de révélation.</div>
+              <div class="field-head"><label for="setGuessBoardSize">Taille du classement des devineurs</label><span class="val" data-val-for="guessBoardSize">10 devineurs</span></div>
+              <input type="range" id="setGuessBoardSize" data-setting="guessBoardSize" min="1" max="10" step="1" />
+              <div class="hint">Nombre de joueurs affichés dans le Top devineurs (sur l'overlay et dans le studio).</div>
             </div>
             <div class="field field-wide">
               <div class="field-head"><label for="setStartBlur">Floutage / pixelisation de départ</label><span class="val" data-val-for="startBlur">50 %</span></div>
@@ -347,7 +347,7 @@
             <div class="sound-row" data-target="win" data-kind="win" data-tier="0">
               <div class="sound-ico">🏆</div>
               <div class="sound-main">
-                <div class="sound-title">Bonne réponse <span class="sound-range">Victoire</span></div>
+                <div class="sound-title">Révélation du logo <span class="sound-range">Victoire</span></div>
                 <div class="sound-status" data-status>Synthé intégré</div>
                 <div class="sound-controls">
                   <button class="btn tiny" data-action="test" type="button">▶ Tester</button>
@@ -436,9 +436,9 @@
           <ol class="steps">
             <li><b>Connecte ton pseudo TikTok</b> ci-dessus, une fois ton live lancé.</li>
             <li><b>Copie le lien overlay</b> et colle-le dans TikTok LIVE Studio : Ajouter une source → <b>Lien</b> → résolution personnalisée <b>1080 × 1920</b> → son activé. (Ou OBS → Source navigateur.)</li>
-            <li><b>C'est parti !</b> Les viewers devinent dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes sons.</li>
+            <li><b>C'est parti !</b> Les viewers devinent dans le chat, les cadeaux déclenchent les alertes sons et le premier à trouver est annoncé à la révélation.</li>
           </ol>
-          <div class="hint">ℹ️ TikTok LIVE Studio exige un lien <b>HTTPS</b> : héberge le serveur (Render, Railway, VPS…) ou utilise un tunnel (Cloudflare Tunnel, ngrok) pour l'utiliser depuis un autre PC.</div>
+          <div class="hint">ℹ️ TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent) pour l'utiliser depuis un autre PC.</div>
         </section>
       </div>
     </div>

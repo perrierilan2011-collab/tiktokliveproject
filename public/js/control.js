@@ -123,7 +123,7 @@
   function fmtSetting(key, value) {
     if (key === 'roundDuration') return Math.round(value) + ' s';
     if (key === 'nextDelay') return Math.round(value) + ' s';
-    if (key === 'boostPerDiamond') return fmtNum(value) + ' %';
+    if (key === 'guessBoardSize') return Math.round(value) + (Math.round(value) > 1 ? ' devineurs' : ' devineur');
     if (key === 'startBlur') return Math.round(value) + ' %';
     if (key === 'masterVolume') return Math.round(value * 100) + ' %';
     return String(value);
@@ -136,10 +136,6 @@
   function setSettingLabel(key, value) {
     const el = document.querySelector(`[data-val-for="${key}"]`);
     if (el) el.textContent = fmtSetting(key, value);
-    if (key === 'boostPerDiamond') {
-      const hint = $('boostHint');
-      if (hint) hint.textContent = `Un cadeau de 100 💎 ajoute ${fmtNum(Number(value) * 100)} % de révélation.`;
-    }
     if (key === 'startBlur') {
       const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
       const hint = $('blurHint');
@@ -156,7 +152,7 @@
     }
   }
   function syncLabelsFromState(settings) {
-    for (const key of ['roundDuration', 'nextDelay', 'boostPerDiamond', 'startBlur', 'masterVolume']) {
+    for (const key of ['roundDuration', 'nextDelay', 'guessBoardSize', 'startBlur', 'masterVolume']) {
       setSettingLabel(key, settings[key]);
     }
   }
@@ -465,7 +461,7 @@
     { id: 'header', label: 'En-tête LIVE / manche', ico: '🔴' },
     { id: 'title', label: 'Titre du jeu', ico: '🔤' },
     { id: 'logo', label: 'Carte du logo', ico: '🖼️' },
-    { id: 'winner', label: 'Bandeau gagnant', ico: '🏆' },
+    { id: 'winner', label: 'Bandeau premier trouveur', ico: '🥇' },
     { id: 'progress', label: 'Barre de progression', ico: '📊' },
     { id: 'giftBoard', label: 'Classement cadeaux', ico: '💎' },
     { id: 'guessBoard', label: 'Classement devineurs', ico: '⭐' },
@@ -870,12 +866,14 @@
     $('ctrlPaused').classList.toggle('show', paused);
 
     const winnerEl = $('ctrlWinner');
-    if (st.winner) {
-      winnerEl.innerHTML = `🏆 Dernier gagnant : <b>@${esc(st.winner.nickname)}</b> (+${st.winner.points} pts)`;
+    if (st.winner && revealed) {
+      winnerEl.innerHTML = `🏆 Premier trouveur : <b>@${esc(st.winner.nickname)}</b> (+${st.winner.points} pts)`;
+    } else if (st.winner) {
+      winnerEl.innerHTML = `🥇 <b>@${esc(st.winner.nickname)}</b> a trouvé en premier — révélation à la fin du chrono.`;
     } else if (revealed) {
-      winnerEl.textContent = '💡 Réponse révélée (sans gagnant).';
+      winnerEl.textContent = '💡 Réponse révélée (personne n\'a trouvé).';
     } else {
-      winnerEl.textContent = cur ? 'Aucun gagnant pour ce logo…' : '';
+      winnerEl.textContent = cur ? 'Aucun trouveur pour ce logo pour l\'instant…' : '';
     }
 
     const btnPause = $('btnPause');
@@ -919,7 +917,7 @@
     if (!c) return Number(state.progress) || 0;
     const dur = Math.max(1000, Number(c.roundDurationMs) || 75000);
     const elapsed = (state.paused || c.paused) ? 0 : Math.max(0, now - (Number(c.anchorAt) || 0));
-    const p = (Number(c.progressBase) || 0) + elapsed / dur + (Number(c.boost) || 0);
+    const p = (Number(c.progressBase) || 0) + elapsed / dur;
     return Math.max(0, Math.min(1, p));
   }
 
@@ -952,7 +950,7 @@
     if (cur) {
       if (paused) { pillText = 'En pause'; pillCls = 'paused'; }
       else if (revealed) { pillText = 'Révélé'; pillCls = 'revealed'; }
-      else if (p >= 0.999) { pillText = 'Logo révélé'; pillCls = 'revealed'; }
+      else if (p >= 0.999) { pillText = 'Révélation…'; pillCls = 'revealed'; }
       else { pillText = 'En jeu'; }
     }
     const sig = pillText + '|' + pillCls;
@@ -979,8 +977,10 @@
     let text = '';
     if (state.phase === 'revealed' && state.nextAt) {
       text = 'Prochain logo dans ' + Math.max(0, Math.ceil((state.nextAt - now) / 1000)) + ' s';
-    } else if (state.phase === 'playing' && p >= 0.999 && state.nextAt) {
-      text = 'Logo révélé • suivant dans ' + Math.max(0, Math.ceil((state.nextAt - now) / 1000)) + ' s';
+    } else if (state.phase === 'playing' && p >= 0.999) {
+      text = state.nextAt
+        ? 'Révélation • suivant dans ' + Math.max(0, Math.ceil((state.nextAt - now) / 1000)) + ' s'
+        : 'Révélation du logo…';
     } else if (state.phase === 'playing' && state.paused) {
       text = 'Jeu en pause';
     } else if (state.phase === 'playing') {
@@ -1386,7 +1386,8 @@
     if (!message) { toast('Écris un message.', 'err'); return; }
     try {
       const res = await API.post('/api/simulate/guess', { username, message });
-      if (res.correct) toast(`Bonne réponse ! +${res.points} pts 🎉`, 'ok');
+      if (res.correct && res.alreadyFound) toast('Ce joueur a déjà trouvé pour cette manche (pas de points en double).', '');
+      else if (res.correct) toast(`Bonne réponse ! +${res.points} pts 🎉`, 'ok');
       else toast('Message envoyé (pas la bonne réponse).', '');
       $('simChatMessage').value = '';
     } catch (e) { toast(e.message, 'err'); }

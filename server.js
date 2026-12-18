@@ -133,7 +133,7 @@ function applySnapshotSettings(snap) {
   const next = JSON.parse(JSON.stringify(store.settings));
   const pub = snap.settings && typeof snap.settings === 'object' ? snap.settings : null;
   if (pub) {
-    for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'boostPerDiamond', 'startBlur', 'background', 'masterVolume']) {
+    for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'background', 'masterVolume']) {
       if (pub[k] !== undefined) next[k] = pub[k];
     }
     if (pub.username !== undefined) next.username = pub.username;
@@ -369,7 +369,7 @@ function persistSettings() {
 function updateSettings(patch = {}) {
   const current = store.settings;
   const next = JSON.parse(JSON.stringify(current));
-  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'boostPerDiamond', 'startBlur', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume']) {
+  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume']) {
     if (patch[k] !== undefined) next[k] = patch[k];
   }
   if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
@@ -424,7 +424,8 @@ function updateSettings(patch = {}) {
 function publicSettings(settings) {
   return {
     roundDuration: settings.roundDuration, nextDelay: settings.nextDelay, autoNext: settings.autoNext,
-    boostPerDiamond: settings.boostPerDiamond, startBlur: settings.startBlur,
+    guessBoardSize: settings.guessBoardSize,
+    startBlur: settings.startBlur,
     showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
     background: settings.background, masterVolume: settings.masterVolume,
     music: settings.music,

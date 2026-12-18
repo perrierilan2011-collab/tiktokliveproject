@@ -1,6 +1,6 @@
 # 🎯 Devine le Logo LIVE
 
-Le jeu de devinettes de logos pour tes **lives TikTok** : les spectateurs devinent des logos qui se **dé-pixelisent progressivement** dans le chat, les **cadeaux accélèrent la révélation** et déclenchent des **alertes animées avec sons**, et tout s'affiche dans un **overlay vertical 1080 × 1920** prêt à coller dans **TikTok LIVE Studio** (ou OBS).
+Le jeu de devinettes de logos pour tes **lives TikTok** : les spectateurs devinent des logos qui se **dé-pixelisent progressivement** dans le chat, les **cadeaux déclenchent des alertes animées avec sons**, le premier à trouver est annoncé à la révélation avec la réponse **lue à voix haute**, et tout s'affiche dans un **overlay vertical 1080 × 1920** prêt à coller dans **TikTok LIVE Studio** (ou OBS).
 
 Interface, messages et documentation en français. Les sons par défaut sont synthétisés : aucun fichier externe n'est nécessaire pour démarrer.
 
@@ -12,14 +12,15 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 
 - **Chat TikTok LIVE connecté** : le serveur se connecte au live de ton pseudo (`tiktok-live-connector`) et lit les messages en temps réel. Les bonnes réponses sont détectées automatiquement (majuscules, accents, ponctuation, alias et réponses alternatives acceptés).
 - **Dé-pixelisation progressive** : le logo démarre plus ou moins pixelisé selon un **pourcentage de floutage initial (0–100 %)** puis devient net petit à petit. À 50 % le logo démarre en grille ~8×8 ; à 100 % en grille **4×4** (très très pixelisé, quasi impossible à deviner). Durée, floutage de départ, délai entre les logos et enchaînement automatique sont réglages dans le studio (avec raccourcis 25 / 50 / 75 / 100 %).
-- **Cadeaux & alertes sons** : chaque cadeau déclenche une alerte animée (couleur, halo, confettis selon le palier) et un son. 4 paliers : petit (1–9 💎), moyen (10–49 💎), gros (50–199 💎), légendaire (200 💎 et +). Les cadeaux font aussi avancer la révélation (bonus par diamant réglable).
-- **Classements en direct** : Top cadeaux (diamants) et Top devineurs (points) affichés sur l'overlay et dans le studio.
-- **Sons personnalisables** : sons synthétisés inclus (Web Audio), ou **lien MyInstant** (page ou `.mp3` direct, résolu automatiquement), ou **upload de fichier audio** (mp3, wav, ogg, m4a, aac, flac, webm — 8 Mo max en local, 4 Mo max sur Vercel) par palier et pour la bonne réponse.
+- **Recherche jusqu'au bout, premier trouveur à la révélation** : quand un viewer trouve le logo, **le logo n'est pas révélé** et les autres viewers continuent de chercher jusqu'à la fin du chrono. Le premier à avoir trouvé est mémorisé et affiché à la révélation (avec la réponse) ; le moteur annonce aussi la réponse **à voix haute en français** sur l'overlay (`speechSynthesis`). Chaque joueur marque ses points une seule fois par manche (plus la réponse est rapide, plus elle rapporte).
+- **Cadeaux & alertes sons** : chaque cadeau déclenche une alerte animée (couleur, halo, confettis selon le palier) et un son. 4 paliers : petit (1–9 💎), moyen (10–49 💎), gros (50–199 💎), légendaire (200 💎 et +). Aucun bonus de révélation par diamant : la progression dépend uniquement du temps.
+- **Classements en direct** : Top cadeaux (diamants) et Top devineurs (points) affichés sur l'overlay et dans le studio, avec **taille du classement des devineurs réglable de 1 à 10** (10 par défaut, mise en page compacte adaptée à l'overlay).
+- **Sons personnalisables** : sons synthétisés inclus (Web Audio), ou **lien MyInstant** (page ou `.mp3` direct, résolu automatiquement), ou **upload de fichier audio** (mp3, wav, ogg, m4a, aac, flac, webm — 8 Mo max en local, 4 Mo max sur Vercel) par palier et pour la révélation du logo.
 - **Musique de fond (playlist)** : colle un lien de **playlist YouTube / YouTube Music** (ou une vidéo YouTube), une **playlist Deezer** (ou un titre / album Deezer, lu **en entier** via YouTube, extrait 30 s seulement en secours) ou plusieurs **liens audio directs** (.mp3, flux radio…). La musique est lue en boucle dans l'overlay, avec **volume réglable en direct** (0–100 %), activation on/off, bouton **⏭ Musique suivante** et bouton **Écouter un aperçu** dans le studio.
 - **Choisir la musique avec un cadeau** : si un viewer offre un cadeau d'au moins le nombre de pièces configuré (50 💎 par défaut, réglable, 0 = désactivé), **son prochain message dans le chat choisit la musique** (nom du titre, lien YouTube ou Deezer). Le titre choisi est résolu et joué **en entier** dans l'overlay, puis la playlist reprend. L'offre est **écrite en permanence sur l'overlay**, avec l'annonce du viewer éligible, l'alerte cadeau et le titre choisi.
-- **Logos à l'infini** : **322 marques** incluses (170 avec logo vectoriel Simple Icons, les autres via favicon Google / icône du site, avec placeholder de secours), tirage aléatoire **sans répétition**, et **logos personnalisés illimités** (image fichier ou URL + réponses acceptées).
-- **Overlay 1080 × 1920 très net** : header LIVE, carte logo, barre de révélation, bannière gagnant, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Le canvas du logo est rendu en **1440 × 1440** (logos vectoriels Simple Icons en grand format, icônes de site haute résolution privilégiées) pour une image bien plus nette dans TikTok LIVE Studio. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
-- **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau gagnant, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. La **composition est enregistrée automatiquement** (serveur + navigateur) et appliquée en direct, même après un redémarrage de l'instance Vercel.
+- **Logos à l'infini** : **322 marques** incluses (170 avec logo vectoriel Simple Icons, les autres via icône haute résolution du site / manifeste web / favicon Google, avec placeholder de secours), tirage aléatoire **sans répétition**, et **logos personnalisés illimités** (image fichier ou URL + réponses acceptées).
+- **Overlay 1080 × 1920 très net** : header LIVE, carte logo, barre de révélation, bannière premier trouveur / réponse, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Le canvas du logo est rendu en **2048 × 2048** (logos vectoriels Simple Icons en grand format, icônes de site / manifeste web haute résolution privilégiées), l'interface évite les filtres `backdrop-filter` et le scaling inutile à l'échelle 1 (1080 × 1920) pour un rendu bien plus net dans TikTok LIVE Studio. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
+- **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau premier trouveur, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. La **composition est enregistrée automatiquement** (serveur + navigateur) et appliquée en direct, même après un redémarrage de l'instance Vercel.
 - **Studio de contrôle** : connexion TikTok, aperçu du logo en cours **avec la réponse** (visible par toi seul), boutons Nouveau logo / Révéler / Pause, réglages, sons, classements, **simulateur** (faux cadeaux, faux messages, bouton « envoyer la bonne réponse ») pour tout tester sans être en live.
 - **Page d'accueil** vitrine avec démo animée et guide de lancement.
 
@@ -99,7 +100,7 @@ Aucune variable n'est obligatoire sur Vercel : la clé API Euler Stream peut êt
 1. **Connecte ton pseudo TikTok** dans le studio (`/control`) pendant que ton live est lancé, puis clique sur **Connecter**. Le chat, les cadeaux et les likes arrivent automatiquement dans le jeu.
 2. **Colle le lien de l'overlay dans TikTok LIVE Studio** : *Ajouter une source* → **Lien** → colle l'URL de l'overlay → résolution personnalisée **1080 × 1920** → **son activé**.
    - Alternative OBS : *Source* → *Navigateur*, URL de l'overlay, largeur `1080`, hauteur `1920`.
-3. **C'est parti !** Les viewers écrivent leurs réponses dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes. Le premier à trouver marque des points (plus il trouve tôt, plus il gagne de points).
+3. **C'est parti !** Les viewers écrivent leurs réponses dans le chat, les cadeaux déclenchent les alertes sons. Quand quelqu'un trouve, le logo reste caché et les autres continuent de chercher ; à la révélation, le premier trouveur et la réponse s'affichent et la réponse est annoncée à voix haute. Chaque joueur marque ses points une fois par manche (plus il trouve tôt, plus il gagne de points).
 
 > 💡 **Ne pas ouvrir `views/index.html` directement** (double-clic, Live Server, aperçu statique) : ce n'est pas un site statique. Lance toujours `npm start` en local, ou passe par l'URL Vercel. Si la page est ouverte sans serveur, un bandeau d'aide s'affiche et les liens ne mènent plus à une page introuvable.
 
@@ -111,17 +112,19 @@ Aucune variable n'est obligatoire sur Vercel : la clé API Euler Stream peut êt
 
 | Réglage | Défaut | Description |
 | --- | --- | --- |
-| Durée de révélation | `75 s` | Temps pour passer du logo très pixelisé au logo net (15–600 s). |
-| Délai avant le logo suivant | `6 s` | Durée d'affichage de la réponse / du gagnant avant le logo suivant. |
+| Durée de révélation | `75 s` | Temps pour passer du logo très pixelisé au logo net (15–600 s). À la fin du chrono, le logo est révélé en clair. |
+| Délai avant le logo suivant | `6 s` | Durée d'affichage de la réponse et du premier trouveur avant le logo suivant. |
 | Enchaînement automatique | activé | Passe seul au logo suivant après le délai. Désactivé : mode manuel (bouton « Nouveau logo »). |
-| Bonus par diamant | `0,25 %` | Chaque diamant d'un cadeau ajoute ce pourcentage de révélation (ex. 100 💎 = +25 %). |
+| Taille du classement des devineurs | `10` | Nombre de joueurs affichés dans le Top devineurs (1 à 10), sur l'overlay comme dans le studio. Au-delà de 3 joueurs, l'overlay passe automatiquement en lignes compactes puis denses. |
 | Floutage / pixelisation de départ | `50 %` | Pourcentage de floutage initial (0–100 %). 0 % = logo net dès le départ ; 50 % ≈ grille 8×8 ; 100 % = grille 4×4 (très très pixelisé). Raccourcis 25 / 50 / 75 / 100 % dans le studio. |
 | Fond de l'overlay | dégradé néon | Ou **transparent** pour incruster l'overlay sur ta caméra. |
 | Afficher le chat / Top cadeaux / Top devineurs | activés | Masquent ou affichent les panneaux sur l'overlay (synchronisé avec la visibilité des blocs dans l'éditeur de mise en page). |
-| Volume des alertes & sons | `85 %` | Volume maître des sons d'alerte (cadeaux / victoire) de l'overlay. |
+| Volume des alertes, sons & voix | `85 %` | Volume maître des sons d'alerte (cadeaux / révélation) et de l'annonce vocale de l'overlay (à 0 %, la voix est coupée). |
 | Musique de fond | désactivée | Lien de playlist YouTube / YouTube Music, de playlist Deezer (titres complets via YouTube) ou liens audio directs, volume dédié (défaut `40 %`), activation et cadeau pour choisir la musique (défaut `50` 💎). Voir [Musique de fond](#-musique-de-fond-playlist). |
 
-**Score d'une bonne réponse :** `100 + (1 − progression) × 100` points, arrondi. Autrement dit, une réponse trouvée au tout début (progression ≈ 0) rapporte ~200 points, une réponse quand le logo est presque net rapporte ~100 points. Le premier à trouver déclenche la phase « révélé », affiche la bannière gagnant, joue le son de victoire et lance les confettis.
+**Score d'une bonne réponse :** `100 + (1 − progression) × 100` points, arrondi. Autrement dit, une réponse trouvée au tout début (progression ≈ 0) rapporte ~200 points, une réponse quand le logo est presque net rapporte ~100 points. Chaque joueur ne marque qu'une fois par manche (un second message correct du même joueur ne rapporte rien de plus).
+
+**Recherche et révélation :** une bonne réponse **ne révèle pas le logo** et ne coupe pas le chrono : les autres viewers continuent de chercher. Le premier joueur à avoir trouvé est mémorisé (`winner`) et les messages système n'écrivent jamais le nom du logo avant la révélation. Quand le chrono arrive à 0 (ou quand tu cliques sur **Révéler**), le logo s'affiche en clair, la bannière indique **« Premier trouveur : @pseudo »** avec la réponse (ou « Personne n'a trouvé à temps »), le son de révélation et les confettis se déclenchent, et l'overlay prononce **« La réponse était : [logo] »** en français (voix française du navigateur via `speechSynthesis`, une seule fois par manche, volume maître respecté).
 
 **Anti-spam :** un même message identique renvoyé par un joueur dans les 3 dernières secondes est ignoré. Les mots vides courants (« je pense que c'est… », « le logo », etc.) sont retirés avant comparaison, et les alias de chaque marque sont acceptés (ex. `mcdo` pour McDonald's, `yt` pour YouTube, `ps5` pour PlayStation).
 
@@ -131,7 +134,7 @@ Le jeu est **piloté par le serveur** : l'overlay ne reçoit jamais le nom de la
 
 Dans le studio, la carte **« Mise en page du live »** affiche un aperçu live de l'overlay (iframe `/overlay?editor=1`). Tu peux :
 
-- **glisser un bloc à la souris** directement dans l'aperçu (en-tête, titre, carte logo, bandeau gagnant, progression, top cadeaux, top devineurs, chat) ;
+- **glisser un bloc à la souris** directement dans l'aperçu (en-tête, titre, carte logo, bandeau premier trouveur, progression, top cadeaux, top devineurs, chat) ;
 - **cliquer sur un bloc** (dans l'aperçu ou dans la liste) pour le sélectionner, puis régler sa **taille** (40 % à 200 %) ou le **recentrer** ;
 - **masquer / afficher** chaque bloc avec l'œil 👁 dans la liste (les blocs masqués restent visibles en fantôme dans l'éditeur pour pouvoir les repositionner) ;
 - **tout réinitialiser** ou **rafraîchir l'aperçu**.
@@ -152,7 +155,7 @@ Par défaut, chaque palier utilise un **son synthétisé** (Web Audio) — rien 
 | Cadeau moyen | 10 – 49 💎 | Violet | Arpège montant |
 | Gros cadeau | 50 – 199 💎 | Rose / orange | Whoosh + accord + sub |
 | Cadeau légendaire | 200 💎 et + | Or | Fanfare épique + confettis + flash |
-| Bonne réponse | — | — | Fanfare de victoire + confettis |
+| Révélation du logo | — | — | Fanfare de victoire + confettis + annonce vocale de la réponse |
 
 Pour personnaliser un son dans le studio, section **Sons & alertes cadeaux** :
 
@@ -198,8 +201,8 @@ Dans le studio, la carte **« Musique de fond (playlist) »** permet de diffuser
 
 - **322 marques incluses** dans `lib/brands.js` (streaming, TV, cinéma, réseaux sociaux, tech, gaming, mode, sport, auto, food, banques, énergie, espace, etc.), avec pour chacune un domaine, une catégorie et des alias de réponses.
 - **Résolution des images** (dans l'ordre) :
-  1. logo vectoriel **Simple Icons** coloré (170 marques couvertes) ;
-  2. **favicon Google** (`s2/favicons?domain=…&sz=256`) sinon **icône du site** (`apple-touch-icon` / icône déclarée) ;
+  1. logo vectoriel **Simple Icons** coloré (170 marques couvertes, SVG 2048 × 2048) ;
+  2. **icône du site haute résolution** (`<link rel="icon">` / `apple-touch-icon` / SVG, et icônes du **manifeste web** 192–512 px) ou **favicon Google** (`s2/favicons?domain=…&sz=256`), la plus grande des deux étant retenue ;
   3. **placeholder SVG** coloré avec l'initiale (jamais de logo manquant).
 - **Cache** : en local, cache disque dans `data/cache/logos/` (14 jours pour les favicons, 7 jours pour les logos perso par URL). Sur Vercel, le cache est écrit dans `/tmp` (éphémère, propre à chaque instance de fonction) ; le navigateur met aussi les images en cache 24 h. Un **préchauffage en arrière-plan** récupère progressivement les images des marques sans logo Simple Icons au démarrage en local (désactivable avec `NO_PREWARM=1`) ; il n'est pas lancé sur Vercel.
 - **Tirage sans répétition** : les logos sont piochés dans un « sac » mélangé ; on ne retombe pas sur le même logo avant d'avoir tout parcouru (et jamais deux fois de suite le même).
@@ -213,8 +216,8 @@ Dans le studio, la carte **« Musique de fond (playlist) »** permet de diffuser
 
 Le studio contient une section **« Tester sans être en live »** :
 
-- **Cadeau de test** : presets prêts à l'emploi (Petit 5 💎, Moyen 25 💎, Gros 150 💎, Légendaire 500 💎) ou champs personnalisés (pseudo, cadeau, diamants, quantité). Tu vois l'alerte, le son, les confettis, la mise à jour du Top cadeaux et la progression qui saute.
-- **Message de test** : envoie un message dans le chat (il apparaît dans le fil et peut être une bonne réponse) ou clique sur **« Envoyer la bonne réponse »** (utilise la réponse en cours, visible uniquement dans le studio).
+- **Cadeau de test** : presets prêts à l'emploi (Petit 5 💎, Moyen 25 💎, Gros 150 💎, Légendaire 500 💎) ou champs personnalisés (pseudo, cadeau, diamants, quantité). Tu vois l'alerte, le son, les confettis et la mise à jour du Top cadeaux (la progression n'est pas accélérée par les cadeaux).
+- **Message de test** : envoie un message dans le chat (il apparaît dans le fil et peut être une bonne réponse) ou clique sur **« Envoyer la bonne réponse »** (utilise la réponse en cours, visible uniquement dans le studio). Une bonne réponse ne révèle pas le logo : le studio affiche « a trouvé en premier — révélation à la fin du chrono » tant que la manche continue.
 - Les boutons du studio (**Nouveau logo**, **Révéler**, **Pause / Reprendre**) pilotent le jeu en direct.
 
 Sur Vercel, ces tests fonctionnent exactement comme en live : ils permettent de vérifier que le studio, l'overlay et le moteur sont bien synchronisés avant de lancer le vrai live.
@@ -236,9 +239,9 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/connect` | `{ username, apiKey?, sessionId?, ttTargetIdc?, autoReconnect? }` — connexion au live TikTok |
 | `POST` | `/api/disconnect` | Déconnexion TikTok |
 | `POST` | `/api/game/next` | Lance un nouveau logo |
-| `POST` | `/api/game/reveal` | Révèle la réponse manuellement |
+| `POST` | `/api/game/reveal` | Révèle la réponse manuellement (conserve le premier trouveur et émet l'événement `reveal`) |
 | `POST` | `/api/game/pause` | `{ paused?: boolean }` — met en pause / reprend (sans argument : bascule) |
-| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`). Toute modification de `layout` (ou des interrupteurs d'affichage) met à jour `layoutUpdatedAt`. |
+| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `guessBoardSize`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`). Toute modification de `layout` (ou des interrupteurs d'affichage) met à jour `layoutUpdatedAt`. |
 | `POST` | `/api/leaderboards/reset` | `{ which: 'gifts' \| 'guesses' \| 'stats' \| 'all' }` |
 | `POST` | `/api/simulate/guess` | `{ username, message }` — simule un message de chat |
 | `POST` | `/api/simulate/gift` | `{ username, giftName, diamonds, count }` — simule un cadeau (renvoie aussi `musicPickEarned` / `musicPickCredits` si le seuil de choix de musique est atteint) |
@@ -251,7 +254,7 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/sounds/reset` | `{ target }` — revient au son synthétisé |
 | `GET` | `/api/resolve-sound?url=…` | Résout une URL MyInstant en URL mp3 directe |
 | `GET` | `/api/sound-proxy?url=…` | Proxy audio avec cache mémoire |
-| `WS` | `/ws?role=overlay\|control` | **Local / Render / Docker** : état initial à la connexion, puis `{ type: 'state', … }` à chaque publication et `{ type: 'event', event }`. Sur Vercel, ce WebSocket n'est pas exposé : le studio et l'overlay interrogent `/api/state?role=…` en polling. Les événements sont aussi inclus dans `state.events[]` avec un identifiant unique pour la déduplication. |
+| `WS` | `/ws?role=overlay\|control` | **Local (hors Vercel)** : état initial à la connexion, puis `{ type: 'state', … }` à chaque publication et `{ type: 'event', event }` (`newRound`, `found`, `reveal`, `gift`, `musicPlay`…). Sur Vercel, ce WebSocket n'est pas exposé : le studio et l'overlay interrogent `/api/state?role=…` en polling. Les événements sont aussi inclus dans `state.events[]` avec un identifiant unique pour la déduplication. |
 
 ---
 
@@ -325,8 +328,8 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 | Le lien de playlist Deezer est refusé | Colle l'URL complète ouverte dans Deezer (`https://www.deezer.com/fr/playlist/1234567890`), ou le lien de partage `https://link.deezer.com/...` (résolu automatiquement par le serveur). Une playlist privée ou supprimée renvoie « introuvable » ; une playlist vide ou sans piste lisible n'affiche rien. |
 | Upload refusé sur Vercel (« Fichier trop volumineux ») | La limite est de **4 Mo** sur Vercel (4,5 Mo de corps HTTP max). Compresse l'image ou le son, ou héberge-le derrière une URL (`imageUrl` / lien audio). |
 | Un logo est un simple carré coloré avec une lettre | La marque n'a pas de logo Simple Icons et la récupération favicon/icône du site a échoué (site injoignable ou sans icône). Réessaie plus tard (cache 14 jours) ou ajoute l'image en logo personnalisé. |
-| Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation**, **Floutage / pixelisation de départ** (essaie 100 % pour un rendu extrême) et **Bonus par diamant** dans les réglages. |
-| Le logo est flou dans TikTok LIVE Studio | Vérifie que la source *Lien* est bien en **1080 × 1920** (qualité maximale), que la connexion est suffisante et recharge l'overlay après un redéploiement. L'overlay rend désormais le logo en 1440 × 1440 et force des icônes vectorielles / haute résolution. |
+| Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation** et **Floutage / pixelisation de départ** (essaie 100 % pour un rendu extrême) dans les réglages. |
+| Le logo est flou dans TikTok LIVE Studio | Vérifie que la source *Lien* est bien en **1080 × 1920** (qualité maximale), que la connexion est suffisante et recharge l'overlay après un redéploiement (**Ctrl+F5** pour vider le cache). L'overlay rend le logo en **2048 × 2048** avec des icônes vectorielles / haute résolution, sans `backdrop-filter` ni scaling à l'échelle 1. |
 | Les blocs de l'overlay ne sont pas là où je veux | Ouvre la carte **Mise en page du live** du studio : glisse les blocs à la souris, règle leur taille ou utilise **Tout réinitialiser**. |
 | Le port 3000 est déjà utilisé | Lance avec `PORT=4000 npm start` (PowerShell : `$env:PORT=4000; npm start`). |
 | L'overlay affiche « Reconnexion à l'overlay… » | Le serveur (local) est momentanément injoignable ou l'instance Vercel redémarre. Le studio et l'overlay retentent automatiquement (WebSocket en local, polling `/api/state` sur Vercel) ; le badge n'apparaît que si aucun état n'arrive pendant plus de ~2,5 s. Vérifie `/api/health`. |
@@ -357,7 +360,7 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 ├── views/
 │   ├── index.html         # page d'accueil (démo animée, guide, FAQ)
 │   ├── control.html       # studio de contrôle + éditeur visuel de mise en page
-│   └── overlay.html       # overlay live 1080 × 1920 (canvas logo 1440 × 1440)
+│   └── overlay.html       # overlay live 1080 × 1920 (canvas logo 2048 × 2048)
 ├── public/
 │   ├── css/               # landing.css, control.css, overlay.css
 │   ├── js/                # pixel.js, audio.js, music.js, server-check.js, overlay.js, control.js, landing.js

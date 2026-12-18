@@ -7,7 +7,6 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const nf = new Intl.NumberFormat('fr-FR');
-  const fmtPct = (n) => String(Math.round(Number(n) * 10) / 10).replace('.', ',');
 
   const CAT_EMOJI = {
     'Streaming': '📺', 'TV': '📺', 'TV / Radio': '📻', 'Cinéma': '🎬', 'Divertissement': '✨',
@@ -33,6 +32,7 @@
   const subtitle = $('subtitle');
   const giftList = $('giftList');
   const giftEmpty = $('giftEmpty');
+  const guessPanel = $('guessPanel');
   const guessList = $('guessList');
   const guessEmpty = $('guessEmpty');
   const chatList = $('chatList');
@@ -51,7 +51,7 @@
     { id: 'header', label: 'En-tête LIVE / manche' },
     { id: 'title', label: 'Titre du jeu' },
     { id: 'logo', label: 'Carte du logo' },
-    { id: 'winner', label: 'Bandeau gagnant / réponse' },
+    { id: 'winner', label: 'Bandeau premier trouveur / réponse' },
     { id: 'progress', label: 'Barre de progression' },
     { id: 'giftBoard', label: 'Classement des cadeaux' },
     { id: 'guessBoard', label: 'Classement des devineurs' },
@@ -336,6 +336,76 @@
     musicPickBanner.innerHTML = pickHtml;
   }
 
+  // ── Annonce vocale de la réponse à la révélation ──────────────────────────
+  let frenchVoice = null;
+  let revealCelebratedKey = null;
+
+  function pickFrenchVoice() {
+    try {
+      const voices = window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function'
+        ? window.speechSynthesis.getVoices()
+        : [];
+      if (!voices || !voices.length) return null;
+      return voices.find(v => /^fr[-_]FR$/i.test(v.lang || ''))
+        || voices.find(v => /^fr[-_]/i.test(v.lang || ''))
+        || voices.find(v => /^fr/i.test(v.lang || ''))
+        || null;
+    } catch { return null; }
+  }
+
+  function initSpeechVoices() {
+    if (!window.speechSynthesis) return;
+    frenchVoice = pickFrenchVoice();
+    try {
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', () => { frenchVoice = pickFrenchVoice(); });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function speakReveal(answerName) {
+    if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') return false;
+    const name = String(answerName || '').trim();
+    if (!name) return false;
+    const master = state && state.sounds && typeof state.sounds.master === 'number'
+      ? state.sounds.master
+      : (state && state.settings && typeof state.settings.masterVolume === 'number' ? state.settings.masterVolume : 0.85);
+    if (!(master > 0)) return false;
+    const speakNow = () => {
+      try {
+        const synth = window.speechSynthesis;
+        if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') return;
+        const utterance = new window.SpeechSynthesisUtterance(`La réponse était : ${name}.`);
+        const voice = frenchVoice || pickFrenchVoice();
+        utterance.lang = (voice && voice.lang) || 'fr-FR';
+        if (voice) utterance.voice = voice;
+        utterance.volume = Math.max(0, Math.min(1, master));
+        utterance.rate = 0.98;
+        utterance.pitch = 1.04;
+        try { synth.cancel(); } catch { /* ignore */ }
+        synth.speak(utterance);
+      } catch { /* ignore */ }
+    };
+    // Laisse la fanfare de victoire démarrer, puis annonce clairement la réponse.
+    try { setTimeout(speakNow, 550); } catch { speakNow(); }
+    return true;
+  }
+
+  // Une seule célébration / annonce vocale par manche (même si l'état est
+  // reçu plusieurs fois par polling ou WebSocket).
+  function celebrateReveal(st, cur) {
+    if (EDITOR || !cur) return;
+    const key = (st.round || 0) + ':' + (cur.id || '');
+    if (revealCelebratedKey === key) return;
+    revealCelebratedKey = key;
+    if (window.LiveAudio) {
+      window.LiveAudio.unlock();
+      if (st.sounds) window.LiveAudio.play('win', 0, st.sounds);
+    }
+    burstConfetti(170, { x: 540, y: 500, spread: 380 });
+    speakReveal(cur.name);
+  }
+
   let state = null;
   let lastSync = null;
   let lastStateRev = 0;
@@ -355,7 +425,7 @@
   let lastStateAt = 0;
   // progression interpolée localement entre deux snapshots
   let liveBlock = 1;
-  // déduplication des événements (alertes cadeaux / gagnant)
+  // déduplication des événements (alertes cadeaux / musique)
   let eventsInitialized = false;
   let lastEventSeq = 0;
   // reconnexion discrète (les WebSockets Vercel sont coupés toutes les 300 s)
@@ -368,7 +438,18 @@
   // ── Mise à l'échelle 1080x1920 ────────────────────────────────────────────
   function fitStage() {
     stageScale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920) || 1;
-    stage.style.transform = `translate(-50%, -50%) scale(${stageScale})`;
+    // À l'échelle 1 (source 1080 × 1920 de TikTok LIVE Studio), on centre par
+    // left/top sans transform : aucun rééchantillonnage ni flou de composition.
+    if (Math.abs(stageScale - 1) < 0.0005) {
+      stageScale = 1;
+      stage.style.transform = 'none';
+      stage.style.left = Math.round((window.innerWidth - 1080) / 2) + 'px';
+      stage.style.top = Math.round((window.innerHeight - 1920) / 2) + 'px';
+    } else {
+      stage.style.left = '50%';
+      stage.style.top = '50%';
+      stage.style.transform = `translate(-50%, -50%) scale(${stageScale})`;
+    }
   }
   window.addEventListener('resize', fitStage);
   fitStage();
@@ -478,25 +559,28 @@
     }
 
     const revealed = st.phase === 'revealed';
+    stage.classList.toggle('revealed', revealed);
     logoCard.classList.toggle('revealed', revealed);
     logoCard.classList.toggle('paused', !!st.paused && !revealed);
 
     pausedOverlay.classList.toggle('show', !!(cur && st.paused && st.phase === 'playing'));
 
-    // bannière gagnant / réponse
+    // bannière : à la révélation, on affiche la réponse et la première
+    // personne à l'avoir trouvée (le logo reste caché pendant la recherche).
     if (revealed && cur) {
       winnerBanner.classList.add('show');
       if (st.winner) {
         winnerBanner.classList.remove('manual');
-        $('winnerIco').textContent = '🏆';
-        $('winnerTitle').textContent = `BRAVO @${st.winner.nickname} !`;
-        $('winnerSub').innerHTML = `✅ ${esc(cur.name || '')} • <b>+${st.winner.points} pts</b>`;
+        $('winnerIco').textContent = '🥇';
+        $('winnerTitle').textContent = `Premier trouveur : @${st.winner.nickname}`;
+        $('winnerSub').innerHTML = `✅ La réponse était : <b>${esc(cur.name || '?')}</b> • +${st.winner.points} pts`;
       } else {
         winnerBanner.classList.add('manual');
         $('winnerIco').textContent = '💡';
         $('winnerTitle').textContent = `La réponse était : ${cur.name || '?'}`;
-        $('winnerSub').textContent = 'Prépare-toi pour le prochain logo…';
+        $('winnerSub').textContent = 'Personne n\'a trouvé à temps. Prépare-toi pour le prochain logo…';
       }
+      celebrateReveal(st, cur);
     } else {
       winnerBanner.classList.remove('show', 'manual');
     }
@@ -522,7 +606,7 @@
     renderGuessBoard(st.guessBoard || []);
     if (layout.chat.visible || EDITOR) renderChat(st.chat || []);
 
-    // événements récents (alertes cadeaux, gagnant, musique choisie) puis rendu de la progression
+    // événements récents (alertes cadeaux, musique choisie) puis rendu de la progression
     ingestEvents(st.events);
     // Rattrapage si l'overlay vient de se connecter juste après une demande de musique.
     const activeReq = st.activeMusicRequest;
@@ -548,7 +632,7 @@
     if (!c) return Number(state.progress) || 0;
     const dur = Math.max(1000, Number(c.roundDurationMs) || 75000);
     const elapsed = (state.paused || c.paused) ? 0 : Math.max(0, now - (Number(c.anchorAt) || 0));
-    const p = (Number(c.progressBase) || 0) + elapsed / dur + (Number(c.boost) || 0);
+    const p = (Number(c.progressBase) || 0) + elapsed / dur;
     return Math.max(0, Math.min(1, p));
   }
 
@@ -598,17 +682,9 @@
     } else if (st.paused) {
       text = '⏸ Jeu en pause';
     } else if (p >= 0.999) {
-      if (st.nextAt) {
-        const left = Math.max(0, Math.ceil((st.nextAt - now) / 1000));
-        text = `👀 Logo révélé ! Prochain dans ${left}s`;
-      } else {
-        text = '👀 Logo révélé ! À vous de deviner…';
-      }
+      text = '👀 Révélation du logo…';
     } else {
-      const b = (st.settings && st.settings.boostPerDiamond) || 0;
-      text = b > 0
-        ? `💎 Chaque cadeau accélère la révélation ! (+${fmtPct(b)} % / diamant)`
-        : '💎 Chaque cadeau accélère la révélation !';
+      text = '💬 Écris ta réponse dans le chat !';
     }
     if (progressHint.textContent !== text) progressHint.textContent = text;
   }
@@ -641,13 +717,21 @@
   }
 
   function renderGuessBoard(board) {
-    if (!board.length) {
+    const size = Math.max(1, Math.min(10, Math.round(
+      Number(state && state.settings && state.settings.guessBoardSize) || 10
+    )));
+    const rows = Array.isArray(board) ? board.slice(0, size) : [];
+    if (guessPanel) {
+      guessPanel.classList.toggle('compact', rows.length >= 4 && rows.length <= 5);
+      guessPanel.classList.toggle('dense', rows.length >= 6);
+    }
+    if (!rows.length) {
       guessList.innerHTML = '';
       guessEmpty.classList.add('show');
       return;
     }
     guessEmpty.classList.remove('show');
-    guessList.innerHTML = board.slice(0, 3).map((g, i) => {
+    guessList.innerHTML = rows.map((g, i) => {
       const rank = i + 1;
       return `<div class="guess-row r${rank}">
         <div class="g-rank">${rankHtml(rank)}</div>
@@ -699,9 +783,7 @@
 
   function showGiftAlert(evt) {
     const tier = Math.max(0, Math.min(3, Number(evt.tier) || 0));
-    const boostTxt = evt.boostPct > 0
-      ? `<span class="alert-boost">⚡ Révélation +${fmtPct(evt.boostPct)} %</span>`
-      : `<span class="alert-thanks">Merci pour le soutien ! 💜</span>`;
+    const thanksTxt = `<span class="alert-thanks">Merci pour le soutien ! 💜</span>`;
     const pickTxt = evt.musicPickEarned
       ? `<div class="alert-music">🎵 Choisis la musique dans ton prochain message !</div>`
       : '';
@@ -712,7 +794,7 @@
       <div class="alert-main">
         <div class="alert-top"><span class="alert-user">@${esc(evt.user && evt.user.nickname || 'viewer')}</span> a envoyé</div>
         <div class="alert-gift"><span class="alert-gift-name">${esc(evt.giftName || 'Cadeau')}</span><span class="alert-count">x${evt.count || 1}</span></div>
-        <div class="alert-bottom"><span class="alert-diamonds">💎 ${nf.format(evt.totalDiamonds || 0)}</span>${boostTxt}</div>
+        <div class="alert-bottom"><span class="alert-diamonds">💎 ${nf.format(evt.totalDiamonds || 0)}</span>${thanksTxt}</div>
         ${pickTxt}
       </div>
       <div class="alert-emoji">${TIER_EMOJI[tier]}</div>`;
@@ -756,10 +838,6 @@
     if (evt.type === 'gift') {
       giftQueue.push(evt);
       processGiftQueue();
-    } else if (evt.type === 'winner') {
-      window.LiveAudio.unlock();
-      if (state) window.LiveAudio.play('win', 0, state.sounds);
-      burstConfetti(170, { x: 540, y: 500, spread: 380 });
     } else if (evt.type === 'musicPlay') {
       const req = evt.request || null;
       if (req) {
@@ -1025,6 +1103,7 @@
 
   // Démarre le polling immédiatement (rapide sur Vercel), puis le WebSocket
   // prend le relais dès qu'il fonctionne (local / Render / Docker).
+  initSpeechVoices();
   startPolling();
   initRealtime();
 })();

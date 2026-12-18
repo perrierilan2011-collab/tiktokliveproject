@@ -49,8 +49,8 @@
         <h1>DEVINE LE <span class="lp-grad">LOGO</span></h1>
         <p class="lp-lead">
           Le jeu de devinettes de logos pour ton live TikTok : le chat devine, le logo se
-          <b>dé-pixelise petit à petit</b>, et chaque <b>cadeau accélère la révélation</b> avec
-          alertes sons et classement des top cadeaux.
+          <b>dé-pixelise petit à petit</b>, et le premier à trouver est annoncé à la révélation,
+          avec la réponse <b>lue à voix haute</b>.
         </p>
         <div class="lp-hero-cta">
           <a class="lp-btn primary big" href="/control">🎛️ Ouvrir le studio</a>
@@ -76,7 +76,7 @@
             <div class="lp-phone-badge" id="lpDemoCat">📺 STREAMING</div>
           </div>
           <div class="lp-phone-bar"><div id="lpDemoBar"></div></div>
-          <div class="lp-phone-hint" id="lpDemoHint">Révélation 0% — 💎 les cadeaux accélèrent !</div>
+          <div class="lp-phone-hint" id="lpDemoHint">Révélation 0% — 💬 Écris ta réponse dans le chat !</div>
           <div class="lp-phone-bottom">
             <div class="lp-mini-panel">
               <div class="lp-mini-title">🏆 TOP CADEAUX</div>
@@ -87,13 +87,13 @@
             <div class="lp-mini-panel">
               <div class="lp-mini-title">💬 CHAT LIVE</div>
               <div class="lp-chat-line"><b style="color:#ffd86b">Hugo</b> c'est netflix ??</div>
-              <div class="lp-chat-line ok"><b style="color:#7dffb8">Léa</b> Netflix ✅</div>
-              <div class="lp-chat-line"><b style="color:#8fd3ff">Sacha</b> bien joué !</div>
+              <div class="lp-chat-line"><b style="color:#ff7ab8">Léa</b> je tente Netflix !</div>
+              <div class="lp-chat-line"><b style="color:#8fd3ff">Sacha</b> disney+ plutôt ?</div>
             </div>
           </div>
           <div class="lp-gift-pop" id="lpGiftPop">
             <span class="lp-gift-ico">👑</span>
-            <span><b>@Léa</b> a envoyé <b>Galaxy</b> · ⚡ +26 %</span>
+            <span><b>@Léa</b> a envoyé <b>Galaxy</b> · Merci ! 💜</span>
           </div>
         </div>
       </div>
@@ -122,7 +122,7 @@
         <article class="lp-feature">
           <div class="lp-fico">🏆</div>
           <h3>Classements en direct</h3>
-          <p>Top cadeaux (diamants) et top devineurs (points) s'affichent sur le live et se mettent à jour à chaque événement. Bonus de points pour les réponses rapides !</p>
+          <p>Top cadeaux (diamants) et top devineurs (points) s'affichent sur le live et se mettent à jour à chaque événement. La taille du classement des devineurs est réglable (1 à 10) !</p>
         </article>
         <article class="lp-feature">
           <div class="lp-fico">♾️</div>
@@ -132,7 +132,7 @@
         <article class="lp-feature">
           <div class="lp-fico">📱</div>
           <h3>Prêt pour TikTok LIVE Studio</h3>
-          <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok. Colle le lien dans une source « Lien » (ou une source navigateur OBS), active le son, et c'est parti.</p>
+          <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok, avec un rendu de logo haute définition (canvas 2048 × 2048) et sans flou de composition. Colle le lien dans une source « Lien » (ou une source navigateur OBS), active le son, et c'est parti.</p>
         </article>
       </div>
     </section>
@@ -154,7 +154,7 @@
         <div class="lp-step">
           <div class="lp-step-num">3</div>
           <h3>Lance le jeu !</h3>
-          <p>Les viewers écrivent leurs réponses dans le chat, les cadeaux accélèrent la révélation et déclenchent les alertes. Le premier à trouver marque des points !</p>
+          <p>Les viewers écrivent leurs réponses dans le chat, les cadeaux déclenchent les alertes sons. Le premier à trouver est annoncé à la révélation, avec la réponse lue à voix haute !</p>
         </div>
       </div>
       <div class="lp-link-box">
@@ -175,7 +175,7 @@
       <div class="lp-faq">
         <details>
           <summary>Comment ajouter l'overlay dans TikTok LIVE Studio ?</summary>
-          <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active la résolution personnalisée et mets <b>1080 × 1920</b>, avec le son activé. TikTok LIVE Studio exige un lien <b>HTTPS</b> : héberge le serveur (Render, Railway, VPS…) ou utilise un tunnel (Cloudflare Tunnel, ngrok). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
+          <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active la résolution personnalisée et mets <b>1080 × 1920</b>, avec le son activé. TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
         </details>
         <details>
           <summary>Comment le chat et les cadeaux TikTok sont-ils récupérés ?</summary>
@@ -183,7 +183,7 @@
         </details>
         <details>
           <summary>Comment marcher avec MyInstant ou mes propres sons ?</summary>
-          <p>Dans le studio, section <b>Sons &amp; alertes cadeaux</b>, colle un lien de page MyInstant (le serveur extrait automatiquement le fichier audio) ou un lien direct <code>.mp3</code>, puis clique sur <b>OK</b>. Tu peux aussi importer un fichier audio (mp3, wav, ogg, m4a…) pour chaque palier de cadeau et pour la bonne réponse. Par défaut, des sons sont synthétisés automatiquement.</p>
+          <p>Dans le studio, section <b>Sons &amp; alertes cadeaux</b>, colle un lien de page MyInstant (le serveur extrait automatiquement le fichier audio) ou un lien direct <code>.mp3</code>, puis clique sur <b>OK</b>. Tu peux aussi importer un fichier audio (mp3, wav, ogg, m4a…) pour chaque palier de cadeau et pour la révélation du logo. Par défaut, des sons sont synthétisés automatiquement.</p>
         </details>
         <details>
           <summary>Puis-je ajouter mes propres logos ?</summary>
