@@ -9,10 +9,12 @@
     { "source": "/live", "destination": "/overlay", "permanent": false },
     { "source": "/live/", "destination": "/overlay", "permanent": false }
   ],
+  "fluid": true,
   "functions": {
     "server.js": {
       "maxDuration": 300,
-      "includeFiles": "public/**"
+      "includeFiles": "public/**",
+      "affinity": { "mode": "strict" }
     }
   }
 }

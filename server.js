@@ -3,6 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
@@ -23,6 +24,8 @@ const youtube = require('./lib/youtube');
 // (une seule fonction Express+WebSocket, sans Redis ni stockage externe).
 // Sur Vercel, l'état vit dans la mémoire de l'instance de fonction (et /tmp).
 const ON_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_REGION);
+// Identifiant de l'instance de fonction (mémoire isolée par instance sur Vercel).
+const INSTANCE_ID = crypto.randomBytes(4).toString('hex');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -334,6 +337,7 @@ app.get('/api/health', asyncRoute(async (req, res) => {
     mode: 'local',
     host: ON_VERCEL ? 'vercel' : 'node',
     node: process.version,
+    instance: INSTANCE_ID,
     ws: !ON_VERCEL,
     layoutUpdatedAt: Number(store.settings.layoutUpdatedAt) || 0,
   });
