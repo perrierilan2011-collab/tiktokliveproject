@@ -48,12 +48,24 @@
   // ── API ───────────────────────────────────────────────────────────────────
   const API = {
     async request(method, path, body) {
-      const opts = { method, headers: {} };
-      if (body instanceof FormData) opts.body = body;
-      else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+      const opts = { method, headers: { 'x-dtl-role': 'control' } };
+      if (body instanceof FormData) {
+        // Transmet le dernier snapshot connu (synchronisation multi-instances Vercel).
+        if (lastSync) { try { body.append('_sync', JSON.stringify(lastSync)); } catch { /* ignore */ } }
+        opts.body = body;
+      } else if (body !== undefined || lastSync) {
+        const payload = body !== undefined
+          ? ((body && typeof body === 'object' && !Array.isArray(body)) ? { ...body } : body)
+          : {};
+        if (lastSync && payload && typeof payload === 'object' && !Array.isArray(payload)) payload._sync = lastSync;
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(payload);
+      }
       const res = await fetch(path, opts);
       let data = {};
       try { data = await res.json(); } catch { /* ignore */ }
+      if (data && data.sync) lastSync = data.sync;
+      if (data && Number(data.rev) > lastStateRev) lastStateRev = Number(data.rev);
       if (!res.ok) throw new Error(data.error || ('Erreur ' + res.status));
       return data;
     },
@@ -71,6 +83,8 @@
 
   // ── État local ────────────────────────────────────────────────────────────
   let state = null;
+  let lastSync = null;
+  let lastStateRev = 0;
   let serverOffset = 0;
   let ws = null;
   // polling de secours (/api/state) : utilisé sur Vercel et si le WebSocket tombe
@@ -153,9 +167,11 @@
     ctrlKey = key;
     ctrlImgReady = false;
     $('ctrlLoading').classList.add('show');
+    const base = cur.imageUrl;
     try {
-      await ctrlRenderer.load(cur.imageUrl + '?r=' + encodeURIComponent(key));
+      const img = await ctrlRenderer.fetchImage(base + '?r=' + encodeURIComponent(key));
       if (seq !== ctrlLoadSeq) return;
+      ctrlRenderer.setImage(img);
       ctrlImgReady = true;
       $('ctrlLoading').classList.remove('show');
       applyLive(true);
@@ -163,13 +179,16 @@
       if (seq !== ctrlLoadSeq) return;
       try {
         await new Promise(r => setTimeout(r, 700));
-        await ctrlRenderer.load(cur.imageUrl + '?r=' + encodeURIComponent(key) + '&retry=1');
         if (seq !== ctrlLoadSeq) return;
+        const img = await ctrlRenderer.fetchImage(base + '?r=' + encodeURIComponent(key) + '&retry=1');
+        if (seq !== ctrlLoadSeq) return;
+        ctrlRenderer.setImage(img);
         ctrlImgReady = true;
         $('ctrlLoading').classList.remove('show');
         applyLive(true);
       } catch (err2) {
         if (seq !== ctrlLoadSeq) return;
+        ctrlImgReady = false;
         $('ctrlLoading').classList.remove('show');
       }
     }
@@ -752,6 +771,12 @@
 
   // ── Application de l'état ─────────────────────────────────────────────────
   function applyState(st) {
+    // Ignore un état plus ancien qu'un état déjà appliqué (réponse retardée ou
+    // instance froide restée sur son amorçage rev 0).
+    const rev = Number(st && st.rev) || 0;
+    if (lastStateRev > 0 && rev < lastStateRev) return;
+    if (rev > lastStateRev) lastStateRev = rev;
+    if (st && st.sync) lastSync = st.sync;
     state = st;
     serverOffset = (st.serverNow || Date.now()) - Date.now();
 
@@ -821,6 +846,7 @@
       if (key !== ctrlKey) loadCtrlLogo(cur, key);
       $('ctrlIdle').classList.remove('show');
     } else {
+      ctrlLoadSeq += 1;
       ctrlKey = null;
       ctrlImgReady = false;
       ctrlRenderer.clear();
@@ -982,7 +1008,14 @@
   async function pollState() {
     if (!pollActive) return;
     try {
-      const res = await fetch('/api/state?role=control', { cache: 'no-store' });
+      // POST : le snapshot connu est renvoyé pour synchroniser l'instance
+      // Vercel qui répond (plusieurs instances isolées en parallèle).
+      const res = await fetch('/api/state?role=control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-dtl-role': 'control' },
+        cache: 'no-store',
+        body: JSON.stringify({ role: 'control', sync: lastSync || null }),
+      });
       if (res.ok) {
         const data = await res.json();
         if (data && data.settings && pollActive) {

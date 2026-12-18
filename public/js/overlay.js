@@ -120,9 +120,10 @@
     layoutRestoreAttemptAt = Date.now();
     fetch('/api/settings', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ layout: layoutToRestore }),
+      headers: { 'Content-Type': 'application/json', 'x-dtl-role': 'overlay' },
+      body: JSON.stringify({ layout: layoutToRestore, ...(lastSync ? { _sync: lastSync } : {}) }),
     }).then(r => (r.ok ? r.json() : null)).then(res => {
+      if (res && res.sync) lastSync = res.sync;
       const s = res && res.settings;
       if (s && s.layout) {
         writeStoredLayout(normalizeLayout(s.layout), Math.max(0, Math.round(Number(s.layoutUpdatedAt) || 0)), false);
@@ -336,6 +337,8 @@
   }
 
   let state = null;
+  let lastSync = null;
+  let lastStateRev = 0;
   let serverOffset = 0;
   let curKey = null;
   let loadSeq = 0;
@@ -395,14 +398,18 @@
   }
 
   // ── Chargement du logo ────────────────────────────────────────────────────
+  // Le chargement (réseau + décodage) ne dessine rien tant que le logo n'est
+  // pas confirmé courant : un logo obsolète ne peut jamais écraser l'écran.
   async function loadLogo(logo, key) {
     const seq = ++loadSeq;
     curKey = key;
     imgReady = false;
     loadingOverlay.classList.add('show');
+    const base = logo.imageUrl;
     try {
-      await renderer.load(logo.imageUrl + '?r=' + encodeURIComponent(key));
+      const img = await renderer.fetchImage(base + '?r=' + encodeURIComponent(key));
       if (seq !== loadSeq) return;
+      renderer.setImage(img);
       imgReady = true;
       loadingOverlay.classList.remove('show');
       applyLiveProgress(true);
@@ -410,21 +417,31 @@
       if (seq !== loadSeq) return;
       try {
         await new Promise(r => setTimeout(r, 700));
-        await renderer.load(logo.imageUrl + '?r=' + encodeURIComponent(key) + '&retry=1');
         if (seq !== loadSeq) return;
+        const img = await renderer.fetchImage(base + '?r=' + encodeURIComponent(key) + '&retry=1');
+        if (seq !== loadSeq) return;
+        renderer.setImage(img);
         imgReady = true;
         loadingOverlay.classList.remove('show');
         applyLiveProgress(true);
       } catch (err2) {
         if (seq !== loadSeq) return;
+        imgReady = false;
         loadingOverlay.classList.remove('show');
-        loadingOverlay.querySelector('.idle-txt').textContent = 'Logo introuvable';
+        const txt = loadingOverlay.querySelector('.idle-txt');
+        if (txt) txt.textContent = 'Logo introuvable';
       }
     }
   }
 
   // ── Rendu état ────────────────────────────────────────────────────────────
   function applyState(st) {
+    // Ignore un état plus ancien qu'un état déjà appliqué (réponse retardée ou
+    // instance froide restée sur son amorçage rev 0).
+    const rev = Number(st && st.rev) || 0;
+    if (lastStateRev > 0 && rev < lastStateRev) return;
+    if (rev > lastStateRev) lastStateRev = rev;
+    if (st && st.sync) lastSync = st.sync;
     state = st;
     serverOffset = (st.serverNow || Date.now()) - Date.now();
 
@@ -452,6 +469,7 @@
       }
       idleOverlay.classList.remove('show');
     } else {
+      loadSeq += 1; // annule tout chargement de logo encore en cours
       curKey = null;
       imgReady = false;
       renderer.clear();
@@ -886,7 +904,14 @@
   async function pollState() {
     if (!pollActive) return;
     try {
-      const res = await fetch('/api/state?role=overlay', { cache: 'no-store' });
+      // POST : le snapshot connu est renvoyé pour synchroniser l'instance
+      // Vercel qui répond (plusieurs instances isolées en parallèle).
+      const res = await fetch('/api/state?role=overlay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-dtl-role': 'overlay' },
+        cache: 'no-store',
+        body: JSON.stringify({ role: 'overlay', sync: lastSync || null }),
+      });
       if (res.ok) {
         const data = await res.json();
         if (data && data.settings && pollActive) {

@@ -18,23 +18,35 @@
       this.lowCtx = this.low.getContext('2d');
     }
 
-    load(url) {
+    /** Charge et décode l'image sans toucher au rendu courant. */
+    fetchImage(url) {
       return new Promise((resolve, reject) => {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.decoding = 'async';
         img.onload = () => {
-          const done = () => {
-            this.img = img;
-            this.draw(this.block);
-            resolve(img);
-          };
+          const done = () => resolve(img);
           // Attend le décodage complet pour un rendu net dès la première image.
           if (typeof img.decode === 'function') img.decode().then(done).catch(done);
           else done();
         };
         img.onerror = () => reject(new Error('Image introuvable'));
         img.src = url;
+      });
+    }
+
+    /** Applique une image déjà chargée (le client vérifie qu'elle est toujours à jour). */
+    setImage(img, block) {
+      this.img = img || null;
+      if (block) this.block = Math.max(1, Number(block) || 1);
+      this.draw(this.block);
+    }
+
+    load(url) {
+      return this.fetchImage(url).then(img => {
+        this.img = img;
+        this.draw(this.block);
+        return img;
       });
     }
 

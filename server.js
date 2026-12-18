@@ -45,6 +45,33 @@ app.use(express.json({ limit: '1mb' }));
 // Jamais de cache CDN/navigateur sur les API dynamiques (surtout sur Vercel).
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  // Plusieurs instances Vercel peuvent traiter les requêtes en parallèle avec
+  // une mémoire isolée : chaque client transporte le dernier snapshot connu
+  // (corps JSON `_sync` ou paramètre `_sync`) pour que l'instance se mette à
+  // jour avant de traiter la requête.
+  try {
+    if (req.method !== 'GET' && req.body && typeof req.body === 'object' && req.body._sync !== undefined) {
+      applyIncomingSnapshot(req.body._sync);
+    } else if (req.query && req.query._sync !== undefined) {
+      applyIncomingSnapshot(req.query._sync);
+    }
+  } catch (err) {
+    console.warn('[sync] requête:', (err && err.message) || err);
+  }
+  // Les réponses aux mutations renvoient aussi le snapshot à jour : le client
+  // le propagera immédiatement vers les autres instances.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      let out = body;
+      if (out && typeof out === 'object' && !Array.isArray(out) && !out.sync) {
+        try {
+          out = { ...out, sync: buildSyncSnapshot(roleOfReq(req)), rev: game.rev };
+        } catch { /* ignore */ }
+      }
+      return origJson(out);
+    };
+  }
   next();
 });
 
@@ -64,7 +91,125 @@ const eventLog = new EventLog({ maxAgeMs: 30000, maxItems: 40 });
 const wss = ON_VERCEL ? null : new WebSocketServer({ server, path: '/ws' });
 
 function localBuildState(role) {
-  return buildState({ role, game, store, tiktok, logos, events: eventLog.recent() });
+  return {
+    ...buildState({ role, game, store, tiktok, logos, events: eventLog.recent() }),
+    rev: game.rev,
+  };
+}
+
+// ── Synchronisation multi-instances (snapshot porté par les clients) ────────
+function roleOfReq(req) {
+  let r = '';
+  try {
+    r = (req.query && req.query.role)
+      || (req.body && typeof req.body === 'object' ? req.body.role : '')
+      || (typeof req.get === 'function' ? req.get('x-dtl-role') : '')
+      || '';
+  } catch { r = ''; }
+  return r === 'control' ? 'control' : 'overlay';
+}
+
+function buildSyncSnapshot(role = 'overlay') {
+  const snap = {
+    ...game.exportSnapshot(),
+    role,
+    settings: publicSettings(store.settings),
+    soundsConfig: store.settings.sounds,
+    customLogos: store.customLogos,
+    events: eventLog.recent(),
+  };
+  if (role === 'control') {
+    snap.tiktokAdvanced = {
+      apiKey: store.settings.tiktok.apiKey,
+      sessionId: store.settings.tiktok.sessionId,
+      ttTargetIdc: store.settings.tiktok.ttTargetIdc,
+    };
+  }
+  return snap;
+}
+
+function applySnapshotSettings(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  const next = JSON.parse(JSON.stringify(store.settings));
+  const pub = snap.settings && typeof snap.settings === 'object' ? snap.settings : null;
+  if (pub) {
+    for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'boostPerDiamond', 'startBlur', 'background', 'masterVolume']) {
+      if (pub[k] !== undefined) next[k] = pub[k];
+    }
+    if (pub.username !== undefined) next.username = pub.username;
+    if (pub.tiktokAutoReconnect !== undefined) {
+      next.tiktok = next.tiktok && typeof next.tiktok === 'object' ? next.tiktok : {};
+      next.tiktok.autoReconnect = pub.tiktokAutoReconnect !== false;
+    }
+    if (pub.layout && typeof pub.layout === 'object') next.layout = pub.layout;
+    if (pub.layoutUpdatedAt !== undefined) next.layoutUpdatedAt = pub.layoutUpdatedAt;
+    if (pub.music && typeof pub.music === 'object') {
+      next.music = next.music && typeof next.music === 'object' ? next.music : {};
+      for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq']) {
+        if (pub.music[k] !== undefined) next.music[k] = pub.music[k];
+      }
+    }
+  }
+  if (snap.soundsConfig && typeof snap.soundsConfig === 'object') {
+    next.sounds = snap.soundsConfig;
+  }
+  if (snap.role === 'control' && snap.tiktokAdvanced && typeof snap.tiktokAdvanced === 'object') {
+    next.tiktok = next.tiktok && typeof next.tiktok === 'object' ? next.tiktok : {};
+    for (const k of ['apiKey', 'sessionId', 'ttTargetIdc']) {
+      if (snap.tiktokAdvanced[k] !== undefined) next.tiktok[k] = snap.tiktokAdvanced[k];
+    }
+  }
+  store.settings = sanitizeSettings(next);
+  store.saveSettings();
+  game.settings = store.settings;
+  tiktok.autoReconnect = store.settings.tiktok.autoReconnect;
+}
+
+function applySnapshotCustomLogos(list) {
+  if (!Array.isArray(list)) return;
+  const clean = list
+    .filter(c => c && c.id && c.name)
+    .map(c => ({
+      id: String(c.id),
+      name: String(c.name).trim().slice(0, 60),
+      aliases: Array.isArray(c.aliases) ? c.aliases.map(a => String(a)).filter(Boolean) : [],
+      file: typeof c.file === 'string' ? c.file : '',
+      imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : '',
+    }));
+  const sig = (arr) => JSON.stringify(arr.map(c => [c.id, c.name, c.aliases, c.file, c.imageUrl]));
+  if (sig(clean) === sig(Array.isArray(store.customLogos) ? store.customLogos : [])) return;
+  store.customLogos = clean;
+  store.saveCustomLogos();
+  if (typeof logos.setCustomLogos === 'function') logos.setCustomLogos(clean);
+}
+
+function applyIncomingSnapshot(raw) {
+  let snap = raw;
+  if (typeof raw === 'string') {
+    if (!raw) return false;
+    try { snap = JSON.parse(raw); } catch { return false; }
+  }
+  if (!snap || typeof snap !== 'object') return false;
+  let changed = false;
+  try {
+    changed = game.importSnapshot(snap);
+  } catch (err) {
+    console.warn('[sync] import état:', (err && err.message) || err);
+    return false;
+  }
+  if (changed) {
+    try {
+      applySnapshotSettings(snap);
+      applySnapshotCustomLogos(snap.customLogos);
+    } catch (err) {
+      console.warn('[sync] réglages:', (err && err.message) || err);
+    }
+    scheduleBroadcast();
+  }
+  if (Array.isArray(snap.events) && snap.events.length) {
+    try { eventLog.merge(snap.events); } catch { /* ignore */ }
+  }
+  return changed;
 }
 
 // ── Diffusion WebSocket — mode local ────────────────────────────────────────
@@ -202,10 +347,13 @@ tiktok.on('gift', gift => game.handleGift(gift));
 tiktok.on('like', count => game.handleLike(count));
 tiktok.on('viewers', n => game.setViewers(n));
 
-// Démarre le jeu dès le chargement du module (indispensable sur Vercel, où
-// aucun callback de server.listen() n'est appelé par le runtime serverless).
-try { game.nextRound(); } catch (err) { console.error('[game] démarrage:', err); }
+// En local (un seul processus), le jeu démarre dès le chargement du module.
+// Sur Vercel, plusieurs instances isolées démarrent en parallèle : on ne crée
+// pas de manche aléatoire ici. Chaque instance adopte le snapshot d'un client
+// ou s'amorce de façon déterministe (même graine, même logo) à la première
+// requête /api/state, sans jamais écraser une session établie (rev > 0).
 if (!ON_VERCEL) {
+  try { game.nextRound(); } catch (err) { console.error('[game] démarrage:', err); }
   try { logos.startPrewarm(); } catch (err) { console.error('[logos] préchauffage:', err); }
 }
 
@@ -213,6 +361,7 @@ if (!ON_VERCEL) {
 function persistSettings() {
   store.saveSettings();
   game.settings = store.settings;
+  game.bumpRev();
   scheduleBroadcast();
   return store.settings;
 }
@@ -267,6 +416,7 @@ function updateSettings(patch = {}) {
   }
   tiktok.autoReconnect = store.settings.tiktok.autoReconnect;
   game.reanchor();
+  game.bumpRev();
   scheduleBroadcast();
   return store.settings;
 }
@@ -280,6 +430,7 @@ function publicSettings(settings) {
     music: settings.music,
     layout: settings.layout, layoutUpdatedAt: Number(settings.layoutUpdatedAt) || 0,
     username: settings.username,
+    tiktokAutoReconnect: settings.tiktok.autoReconnect !== false,
   };
 }
 
@@ -343,15 +494,34 @@ app.get('/api/health', asyncRoute(async (req, res) => {
   });
 }));
 
-app.get('/api/state', asyncRoute(async (req, res) => {
-  const role = req.query.role === 'control' ? 'control' : 'overlay';
+async function handleStateRequest(req, res) {
+  const role = roleOfReq(req);
+  // Snapshot porté par le client (POST JSON { sync } ou GET ?sync=) : on
+  // synchronise l'instance avant de calculer l'état renvoyé.
+  if (req.body && typeof req.body === 'object') {
+    if (req.body.sync !== undefined) applyIncomingSnapshot(req.body.sync);
+    if (req.body._sync !== undefined) applyIncomingSnapshot(req.body._sync);
+  } else if (req.query && req.query.sync !== undefined) {
+    applyIncomingSnapshot(req.query.sync);
+  }
+  if (ON_VERCEL && !game.current && (!game.round || game.round <= 0)) {
+    try { game.bootstrap(); } catch (err) { console.error('[game] amorçage:', err); }
+  }
   // Sur Vercel (sans WebSocket), le polling de /api/state sert aussi de
   // horloge au jeu : on avance la révélation / l'enchaînement automatique ici
   // pour que le jeu continue même si les timers de l'instance sont gelés.
   try { game.tick(); } catch (err) { console.error('[game] tick:', err); }
+  const state = localBuildState(role);
+  try {
+    state.rev = game.rev;
+    state.sync = buildSyncSnapshot(role);
+  } catch { /* ignore */ }
   res.set('Cache-Control', 'no-store');
-  res.json(localBuildState(role));
-}));
+  res.json(state);
+}
+
+app.get('/api/state', asyncRoute(handleStateRequest));
+app.post('/api/state', asyncRoute(handleStateRequest));
 
 app.post('/api/connect', asyncRoute(async (req, res) => {
   const body = req.body || {};
@@ -477,6 +647,7 @@ app.post('/api/music/next', asyncRoute(async (req, res) => {
   store.saveSettings();
   game.settings = store.settings;
   game.activeMusicRequest = null;
+  game.bumpRev();
   scheduleBroadcast();
   res.json({ ok: true, skipSeq: store.settings.music.skipSeq });
 }));
@@ -487,6 +658,9 @@ app.get('/api/logos', asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/logos/custom', upload.single('image'), asyncRoute(async (req, res) => {
+  if (req.body && typeof req.body === 'object' && req.body._sync !== undefined) {
+    try { applyIncomingSnapshot(req.body._sync); } catch { /* ignore */ }
+  }
   const body = req.body || {};
   const name = String(body.name || '').trim();
   if (name.length < 2) return res.status(400).json({ error: 'Le nom du logo doit faire au moins 2 caractères.' });
@@ -504,10 +678,12 @@ app.post('/api/logos/custom', upload.single('image'), asyncRoute(async (req, res
 
   if (file) {
     const entry = logos.addCustom({ name, aliases, imageUrl: '', fileBuffer: file.buffer, fileExt: imgExt });
+    game.bumpRev();
     scheduleBroadcast();
     return res.json({ ok: true, logo: { id: entry.id, name: entry.name, aliases: entry.aliases, custom: true } });
   }
   const entry = logos.addCustom({ name, aliases, imageUrl });
+  game.bumpRev();
   scheduleBroadcast();
   res.json({ ok: true, logo: { id: entry.id, name: entry.name, aliases: entry.aliases, custom: true } });
 }));
@@ -516,6 +692,7 @@ app.delete('/api/logos/custom/:id', asyncRoute(async (req, res) => {
   const id = String(req.params.id || '');
   const ok = logos.removeCustom(id);
   if (!ok) return res.status(404).json({ error: 'Logo introuvable (seuls les logos personnalisés peuvent être supprimés).' });
+  game.bumpRev();
   scheduleBroadcast();
   res.json({ ok: true });
 }));
@@ -535,6 +712,9 @@ app.get('/api/logo-image/:id', asyncRoute(async (req, res) => {
 
 // ── Sons ────────────────────────────────────────────────────────────────────
 app.post('/api/sounds/upload', upload.single('audio'), asyncRoute(async (req, res) => {
+  if (req.body && typeof req.body === 'object' && req.body._sync !== undefined) {
+    try { applyIncomingSnapshot(req.body._sync); } catch { /* ignore */ }
+  }
   const targetName = String((req.body && req.body.target) || '');
   if (!isValidSoundTarget(targetName)) return res.status(400).json({ error: 'Cible audio invalide' });
   const file = req.file;
