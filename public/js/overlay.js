@@ -80,6 +80,74 @@
     return out;
   }
   const cloneLayout = (l) => JSON.parse(JSON.stringify(l || {}));
+
+  // Composition mémorisée dans le navigateur (localStorage) : si l'instance
+  // Vercel redémarre avec les réglages par défaut, l'overlay réapplique sa
+  // composition et la renvoie au serveur pour que le studio la retrouve aussi.
+  const LAYOUT_STORE_KEY = 'dtl-layout-v1';
+  function readStoredLayout() {
+    try {
+      const raw = localStorage.getItem(LAYOUT_STORE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || !data.layout) return null;
+      return {
+        layout: normalizeLayout(data.layout),
+        savedAt: Number.isFinite(Number(data.savedAt)) ? Math.max(0, Math.round(Number(data.savedAt))) : 0,
+        dirty: !!data.dirty,
+      };
+    } catch { return null; }
+  }
+  function writeStoredLayout(nextLayout, savedAt, dirty) {
+    try {
+      localStorage.setItem(LAYOUT_STORE_KEY, JSON.stringify({
+        layout: normalizeLayout(nextLayout),
+        savedAt: Math.max(0, Math.round(Number(savedAt) || 0)),
+        dirty: !!dirty,
+      }));
+    } catch { /* stockage indisponible : le serveur reste la source */ }
+  }
+  let layoutRestoreBusy = false;
+  let layoutRestoreAttemptAt = 0;
+  function restoreLayoutToServer(layoutToRestore) {
+    if (location.protocol === 'file:') return;
+    if (layoutRestoreBusy) return;
+    if (Date.now() - layoutRestoreAttemptAt < 3000) return;
+    layoutRestoreBusy = true;
+    layoutRestoreAttemptAt = Date.now();
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ layout: layoutToRestore }),
+    }).then(r => (r.ok ? r.json() : null)).then(res => {
+      const s = res && res.settings;
+      if (s && s.layout) {
+        writeStoredLayout(normalizeLayout(s.layout), Math.max(0, Math.round(Number(s.layoutUpdatedAt) || 0)), false);
+      }
+    }).catch(() => { /* réessayera au prochain état */ })
+      .finally(() => { layoutRestoreBusy = false; });
+  }
+  function reconcileLayout(incoming, serverAt) {
+    const stored = readStoredLayout();
+    const incomingSig = JSON.stringify(incoming);
+    if (!stored) {
+      writeStoredLayout(incoming, serverAt, false);
+      return incoming;
+    }
+    const storedSig = JSON.stringify(stored.layout);
+    if (storedSig === incomingSig) {
+      if (!stored.dirty && serverAt > stored.savedAt) writeStoredLayout(incoming, serverAt, false);
+      return incoming;
+    }
+    const localWins = stored.dirty || serverAt < stored.savedAt || (serverAt === 0 && stored.savedAt === 0);
+    if (!localWins) {
+      writeStoredLayout(incoming, serverAt, false);
+      return incoming;
+    }
+    restoreLayoutToServer(stored.layout);
+    return stored.layout;
+  }
+
   let layout = defaultLayout();
   let layoutInitialized = false;
   let layoutFromParent = false;
@@ -118,6 +186,12 @@
       bottom.classList.toggle('hide-chat', !layout.chat.visible);
     }
     applyBlockSelection(selectedBlock);
+  }
+
+  // Applique immédiatement la composition mémorisée localement (avant l'état serveur).
+  if (!EDITOR) {
+    const storedInit = readStoredLayout();
+    if (storedInit) applyLayout(storedInit.layout);
   }
 
   if (EDITOR) {
@@ -204,6 +278,11 @@
   let giftQueue = [];
   let alertBusy = false;
   let ws = null;
+  // polling de secours (/api/state) : utilisé sur Vercel (pas de WebSocket) et
+  // dès que la connexion WebSocket est coupée / silencieuse.
+  let pollActive = false;
+  let pollTimer = null;
+  let lastStateAt = 0;
   // progression interpolée localement entre deux snapshots
   let liveBlock = 1;
   // déduplication des événements (alertes cadeaux / gagnant)
@@ -347,7 +426,7 @@
     const s = st.settings || {};
     const incomingLayout = normalizeLayout(s.layout);
     if (!EDITOR) {
-      applyLayout(incomingLayout);
+      applyLayout(reconcileLayout(incomingLayout, Math.max(0, Math.round(Number(s.layoutUpdatedAt) || 0))));
     } else if (!layoutInitialized || (!layoutFromParent && !editorDirty)) {
       applyLayout(incomingLayout);
       layoutInitialized = true;
@@ -692,7 +771,43 @@
     }
   }
 
-  // ── WebSocket ─────────────────────────────────────────────────────────────
+  // ── WebSocket + polling de secours ────────────────────────────────────────
+  function noteStateArrived() {
+    awaitingState = false;
+    lastStateAt = Date.now();
+    if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
+    if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
+    connBadge.hidden = true;
+  }
+
+  function stopPolling() {
+    pollActive = false;
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  }
+
+  async function pollState() {
+    if (!pollActive) return;
+    try {
+      const res = await fetch('/api/state?role=overlay', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.settings && pollActive) {
+          reconnectDelay = 800;
+          noteStateArrived();
+          applyState(data);
+        }
+      }
+    } catch { /* serveur injoignable : le timer de reconnexion gère le badge */ }
+    if (pollActive) pollTimer = setTimeout(pollState, 650);
+  }
+
+  function startPolling() {
+    if (location.protocol === 'file:') return;
+    if (pollActive) return;
+    pollActive = true;
+    pollState();
+  }
+
   function scheduleReconnect() {
     if (reconnectTimer) return;
     const delay = reconnectDelay;
@@ -708,13 +823,40 @@
     }, 4500);
   }
 
+  function armOfflineWarning() {
+    if (connWarnTimer) return;
+    // Le badge n'apparaît que si AUCUN état (WebSocket ou polling) n'arrive
+    // pendant 2,5 s : sur Vercel le polling continue de mettre l'overlay à jour.
+    connWarnTimer = setTimeout(() => {
+      connWarnTimer = null;
+      if (Date.now() - lastStateAt < 2300) return;
+      connBadge.hidden = false;
+      connBadge.textContent = 'Reconnexion à l\'overlay…';
+    }, 2500);
+  }
+
+  async function initRealtime() {
+    if (location.protocol === 'file:') return;
+    // Sur Vercel, /api/health indique ws:false : on reste en polling, sans
+    // tentative WebSocket inutile (ni erreur 404 dans la console).
+    let tryWs = true;
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.ws === false) tryWs = false;
+      }
+    } catch { /* serveur momentanément injoignable : le polling continue */ }
+    if (tryWs) connectWS();
+  }
+
   function connectWS() {
     if (location.protocol === 'file:') return; // page ouverte sans serveur : la bannière d'aide s'affiche
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    awaitingState = true;
+    awaitingState = !state;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=overlay`); }
-    catch (err) { ws = null; scheduleReconnect(); scheduleHealthCheck(); return; }
+    catch (err) { ws = null; startPolling(); armOfflineWarning(); scheduleReconnect(); scheduleHealthCheck(); return; }
 
     ws.onopen = () => {
       reconnectDelay = 800;
@@ -723,10 +865,9 @@
       let data;
       try { data = JSON.parse(msg.data); } catch { return; }
       if (data.type === 'state') {
-        awaitingState = false;
-        if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
-        if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
-        connBadge.hidden = true;
+        noteStateArrived();
+        stopPolling();
+        reconnectDelay = 800;
         applyState(data);
       } else if (data.type === 'event') {
         dispatchEvent(data.event);
@@ -734,16 +875,8 @@
     };
     ws.onclose = () => {
       ws = null;
-      // Coupure normale sur Vercel (300 s max par connexion) : reconnexion discrète,
-      // le badge n'apparaît que si aucun état n'arrive après 2,5 s.
-      if (!connWarnTimer) {
-        connWarnTimer = setTimeout(() => {
-          connWarnTimer = null;
-          if (!awaitingState) return;
-          connBadge.hidden = false;
-          connBadge.textContent = 'Reconnexion à l\'overlay…';
-        }, 2500);
-      }
+      startPolling();
+      if (!state) armOfflineWarning();
       scheduleReconnect();
       scheduleHealthCheck();
     };
@@ -757,8 +890,18 @@
     }
   }, 25000);
 
-  // Vérifie le serveur / Redis / daemon au chargement (bannière d'aide si besoin).
+  // Si le WebSocket reste ouvert mais silencieux (ou n'aboutit jamais), le
+  // polling prend le relais automatiquement.
+  setInterval(() => {
+    if (location.protocol === 'file:') return;
+    if (!pollActive && Date.now() - lastStateAt > 2500) startPolling();
+  }, 1500);
+
+  // Vérifie le serveur au chargement (bannière d'aide si besoin).
   if (window.ServerCheck) window.ServerCheck.verify();
 
-  connectWS();
+  // Démarre le polling immédiatement (rapide sur Vercel), puis le WebSocket
+  // prend le relais dès qu'il fonctionne (local / Render / Docker).
+  startPolling();
+  initRealtime();
 })();

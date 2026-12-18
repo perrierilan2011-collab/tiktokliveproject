@@ -73,6 +73,10 @@
   let state = null;
   let serverOffset = 0;
   let ws = null;
+  // polling de secours (/api/state) : utilisé sur Vercel et si le WebSocket tombe
+  let pollActive = false;
+  let pollTimer = null;
+  let lastStateAt = 0;
   const ctrlRenderer = new window.PixelRenderer($('ctrlCanvas'));
   let ctrlKey = null;
   let ctrlLoadSeq = 0;
@@ -234,7 +238,7 @@
   }
 
   // ── Musique de fond (playlist) ────────────────────────────────────────────
-  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, vidéo YouTube, ou liens audio directs. Spotify et Deezer ne sont pas lus directement.';
+  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (extraits de 30 s), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.';
 
   function updateMusicHint(text) {
     const hint = $('musicUrlHint');
@@ -247,7 +251,7 @@
     }
     const info = window.LiveMusic.describe(raw);
     hint.textContent = info.message;
-    const mixed = info.youtubes.length > 0 && info.audios.length > 0;
+    const mixed = ['youtubes', 'deezers', 'audios'].filter(k => info[k] && info[k].length).length > 1;
     const extra = info.invalid.length > 0 || (info.unsupported && info.unsupported.length > 0);
     hint.classList.toggle('ok', info.kind !== 'none' && !mixed && !extra);
     hint.classList.toggle('warn', extra || mixed);
@@ -269,9 +273,16 @@
         text = 'Lien non reconnu : la musique ne sera pas lue.';
         cls = 'error';
       } else {
+        const dz = info.deezers && info.deezers[0];
+        const deezerLabel = !dz ? 'Deezer'
+          : dz.shortUrl ? 'Lien Deezer'
+            : dz.kind === 'track' ? 'Titre Deezer'
+              : dz.kind === 'album' ? 'Album Deezer' : 'Playlist Deezer';
         const src = info.kind === 'youtube'
           ? (info.youtubes[0].listId ? 'Playlist YouTube' : 'Vidéo YouTube')
-          : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
+          : info.kind === 'deezer'
+            ? deezerLabel + ' (extraits 30 s)'
+            : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
         if (!m.enabled) {
           text = src + ' enregistrée • musique désactivée (coche « Activer la musique dans l\'overlay »).';
         } else {
@@ -326,7 +337,7 @@
     const url = ($('musicUrl').value || '').trim();
     const parsed = window.LiveMusic.parseSources(url);
     if (parsed.kind === 'none') {
-      toast('Colle d\'abord un lien de playlist YouTube ou un lien audio direct (.mp3).', 'err');
+      toast('Colle d\'abord une playlist YouTube, une playlist Deezer ou un lien audio direct (.mp3).', 'err');
       return;
     }
     stopMusicPreview();
@@ -361,6 +372,26 @@
     if (window.LiveMusic && url) {
       const info = window.LiveMusic.describe(url);
       if (info.kind === 'none') { toast(info.message, 'err'); return; }
+      // Pour Deezer, on vérifie tout de suite auprès du serveur que la playlist
+      // / le titre existe et contient des extraits lisibles (message clair).
+      if (info.kind === 'deezer') {
+        markBusy(ta);
+        try {
+          const res = await fetch('/api/deezer/resolve?url=' + encodeURIComponent(url), { cache: 'no-store' });
+          let data = {};
+          try { data = await res.json(); } catch { /* ignore */ }
+          if (!res.ok || !data.ok) throw new Error(data.error || 'Playlist Deezer introuvable ou sans extrait lisible.');
+        } catch (e) {
+          const msg = !e || !e.message || /failed to fetch|networkerror|load failed/i.test(e.message)
+            ? 'Impossible de vérifier le lien Deezer (serveur injoignable).'
+            : e.message;
+          toast(msg, 'err');
+          $('musicStatus').textContent = msg;
+          $('musicStatus').classList.add('error');
+          unmarkBusySoon(ta, 400);
+          return;
+        }
+      }
     }
     const previous = lastMusicSettings.url || '';
     markBusy(ta);
@@ -406,6 +437,11 @@
     }
     return out;
   }
+  // La composition (mise en page) est enregistrée côté serveur (/api/settings)
+  // ET sauvegardée dans le navigateur (localStorage). Sur Vercel, où les
+  // réglages en mémoire et /tmp sont éphémères, le studio (et l'overlay) la
+  // restaure automatiquement dès qu'un serveur repart avec les réglages par défaut.
+  const LAYOUT_STORE_KEY = 'dtl-layout-v1';
   let editorLayout = null;
   let layoutSelectedId = null;
   let layoutDirty = false;
@@ -413,6 +449,42 @@
   let layoutSaveTimer = null;
   let layoutSavedSig = '';
   let layoutIgnoreUntil = 0;
+  let layoutLocalSavedAt = 0;
+  let layoutFirstSync = true;
+  let layoutRetryTimer = null;
+  let layoutErrorToastAt = 0;
+
+  function readStoredLayout() {
+    try {
+      const raw = localStorage.getItem(LAYOUT_STORE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || !data.layout) return null;
+      return {
+        layout: normalizeLayout(data.layout),
+        savedAt: Number.isFinite(Number(data.savedAt)) ? Math.max(0, Math.round(Number(data.savedAt))) : 0,
+        dirty: !!data.dirty,
+      };
+    } catch { return null; }
+  }
+  function writeStoredLayout(layout, savedAt, dirty) {
+    try {
+      localStorage.setItem(LAYOUT_STORE_KEY, JSON.stringify({
+        layout: normalizeLayout(layout),
+        savedAt: Math.max(0, Math.round(Number(savedAt) || 0)),
+        dirty: !!dirty,
+      }));
+    } catch { /* stockage indisponible (navigation privée…) : le serveur reste la source */ }
+  }
+  // Affiche tout de suite la composition mémorisée dans l'éditeur (avant même
+  // la réponse du serveur), pour éviter un retour visuel aux positions par défaut.
+  (function initStoredLayout() {
+    const stored = readStoredLayout();
+    if (!stored) return;
+    editorLayout = stored.layout;
+    layoutLocalSavedAt = stored.savedAt;
+    renderLayoutList();
+  })();
 
   function layoutFrame() { return $('layoutFrame'); }
   function postToLayoutFrame(msg) {
@@ -426,6 +498,7 @@
   }
   function scheduleLayoutSave(delay) {
     layoutDirty = true;
+    if (editorLayout) writeStoredLayout(editorLayout, layoutLocalSavedAt, true);
     $('layoutSaveState').textContent = 'Enregistrement…';
     clearTimeout(layoutSaveTimer);
     layoutSaveTimer = setTimeout(saveLayout, delay == null ? 350 : delay);
@@ -434,6 +507,8 @@
     if (!editorLayout) return;
     if (layoutSaveBusy) { scheduleLayoutSave(250); return; }
     layoutSaveBusy = true;
+    clearTimeout(layoutRetryTimer);
+    layoutRetryTimer = null;
     const payload = JSON.parse(JSON.stringify(editorLayout));
     try {
       const res = await API.post('/api/settings', { layout: payload });
@@ -442,7 +517,10 @@
         layoutDirty = false;
         editorLayout = normalizeLayout(res.settings.layout);
         layoutSavedSig = JSON.stringify(editorLayout);
+        layoutLocalSavedAt = Math.max(0, Math.round(Number(res.settings.layoutUpdatedAt) || 0)) || layoutLocalSavedAt;
         layoutIgnoreUntil = Date.now() + 1000;
+        writeStoredLayout(editorLayout, layoutLocalSavedAt, false);
+        layoutErrorToastAt = 0;
         $('layoutSaveState').textContent = 'Enregistré ✓';
         renderLayoutList();
         pushLayoutToFrame();
@@ -450,8 +528,16 @@
         scheduleLayoutSave(200);
       }
     } catch (err) {
-      $('layoutSaveState').textContent = 'Erreur de sauvegarde';
-      toast('Mise en page non enregistrée : ' + err.message, 'err');
+      // On garde la composition localement (dirty) et on retente dès que le
+      // serveur redevient joignable : rien n'est perdu côté navigateur.
+      if (editorLayout) writeStoredLayout(editorLayout, layoutLocalSavedAt, true);
+      $('layoutSaveState').textContent = 'Erreur — nouvel essai…';
+      if (Date.now() - layoutErrorToastAt > 8000) {
+        layoutErrorToastAt = Date.now();
+        toast('Mise en page conservée localement — enregistrement dès que le serveur répond (' + err.message + ')', 'err');
+      }
+      clearTimeout(layoutRetryTimer);
+      layoutRetryTimer = setTimeout(() => { if (layoutDirty) saveLayout(); }, 4000);
     } finally {
       layoutSaveBusy = false;
     }
@@ -459,23 +545,69 @@
   function syncLayoutFromState(settings) {
     if (!settings || !settings.layout) return;
     const incoming = normalizeLayout(settings.layout);
-    const sig = JSON.stringify(incoming);
-    if (!editorLayout) {
+    const incomingSig = JSON.stringify(incoming);
+    const serverAt = Math.max(0, Math.round(Number(settings.layoutUpdatedAt) || 0));
+    if (layoutFirstSync) {
+      layoutFirstSync = false;
+      const stored = readStoredLayout();
+      if (stored) {
+        const storedSig = JSON.stringify(stored.layout);
+        if (storedSig === incomingSig) {
+          editorLayout = incoming;
+          layoutLocalSavedAt = Math.max(serverAt, stored.savedAt);
+          layoutSavedSig = incomingSig;
+          writeStoredLayout(incoming, layoutLocalSavedAt, false);
+          renderLayoutList();
+          pushLayoutToFrame();
+          return;
+        }
+        const localWins = stored.dirty
+          || serverAt < stored.savedAt
+          || (serverAt === 0 && stored.savedAt === 0);
+        if (localWins) {
+          // Le serveur a perdu la composition (redémarrage Vercel) : on la restaure.
+          editorLayout = stored.layout;
+          layoutLocalSavedAt = stored.savedAt;
+          layoutSavedSig = '';
+          renderLayoutList();
+          pushLayoutToFrame();
+          scheduleLayoutSave(0);
+          return;
+        }
+      }
       editorLayout = incoming;
-      layoutSavedSig = sig;
+      layoutLocalSavedAt = serverAt;
+      layoutSavedSig = incomingSig;
+      writeStoredLayout(incoming, serverAt, false);
       renderLayoutList();
       pushLayoutToFrame();
       return;
     }
     // Ne jamais écraser un déplacement / une sauvegarde en cours, ni un état
-    // WebSocket plus ancien que la sauvegarde qui vient d'aboutir.
+    // plus ancien que la sauvegarde qui vient d'aboutir.
     if (layoutDirty || layoutSaveBusy) return;
     if (Date.now() < layoutIgnoreUntil) return;
-    if (sig === layoutSavedSig || sig === JSON.stringify(editorLayout)) return;
-    editorLayout = incoming;
-    layoutSavedSig = sig;
-    renderLayoutList();
-    pushLayoutToFrame();
+    const curSig = editorLayout ? JSON.stringify(editorLayout) : '';
+    if (incomingSig === curSig) {
+      if (serverAt > layoutLocalSavedAt) {
+        layoutLocalSavedAt = serverAt;
+        writeStoredLayout(editorLayout, layoutLocalSavedAt, false);
+      }
+      layoutSavedSig = incomingSig;
+      return;
+    }
+    if (serverAt >= layoutLocalSavedAt) {
+      // Modification venue du serveur (autre onglet, interrupteurs d'affichage…).
+      editorLayout = incoming;
+      layoutLocalSavedAt = serverAt;
+      layoutSavedSig = incomingSig;
+      writeStoredLayout(incoming, serverAt, false);
+      renderLayoutList();
+      pushLayoutToFrame();
+      return;
+    }
+    // Le serveur est reparti avec une composition plus ancienne : on restaure la nôtre.
+    scheduleLayoutSave(0);
   }
   function renderLayoutList() {
     const list = $('layoutBlockList');
@@ -800,7 +932,42 @@
   }
   setInterval(() => applyLive(false), 200);
 
-  // ── Connexion WebSocket ───────────────────────────────────────────────────
+  // ── Connexion WebSocket + polling de secours ──────────────────────────────
+  function noteStateArrived() {
+    awaitingState = false;
+    lastStateAt = Date.now();
+    if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
+    if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
+  }
+
+  function stopPolling() {
+    pollActive = false;
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  }
+
+  async function pollState() {
+    if (!pollActive) return;
+    try {
+      const res = await fetch('/api/state?role=control', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.settings && pollActive) {
+          reconnectDelay = 800;
+          noteStateArrived();
+          applyState(data);
+        }
+      }
+    } catch { /* serveur injoignable : le timer de reconnexion gère le message */ }
+    if (pollActive) pollTimer = setTimeout(pollState, 700);
+  }
+
+  function startPolling() {
+    if (isFileMode) return;
+    if (pollActive) return;
+    pollActive = true;
+    pollState();
+  }
+
   function scheduleReconnect() {
     if (reconnectTimer) return;
     const delay = reconnectDelay;
@@ -816,13 +983,41 @@
     }, 4500);
   }
 
+  function armOfflineWarning() {
+    if (connWarnTimer) return;
+    // On n'affiche l'alerte que si aucun état (WebSocket ou polling) n'arrive
+    // pendant 2,5 s : sur Vercel le polling continue de rafraîchir le studio.
+    connWarnTimer = setTimeout(() => {
+      connWarnTimer = null;
+      if (Date.now() - lastStateAt < 2300) return;
+      const pill = $('statusPill');
+      pill.classList.remove('on', 'warn'); pill.classList.add('err');
+      $('statusText').textContent = 'Serveur déconnecté — reconnexion…';
+    }, 2500);
+  }
+
+  async function initRealtime() {
+    if (isFileMode) return;
+    // Sur Vercel, /api/health indique ws:false : inutile de tenter un WebSocket
+    // (qui échouerait en 404 et polluerait la console) — le polling suffit.
+    let tryWs = true;
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.ws === false) tryWs = false;
+      }
+    } catch { /* serveur momentanément injoignable : on tentera le WS, le polling continue */ }
+    if (tryWs) connectWS();
+  }
+
   function connectWS() {
     if (isFileMode) return; // fichier ouvert directement : pas de serveur, la bannière explique quoi faire
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    awaitingState = true;
+    awaitingState = !state;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     try { ws = new WebSocket(`${proto}://${location.host}/ws?role=control`); }
-    catch { ws = null; scheduleReconnect(); scheduleHealthCheck(); return; }
+    catch { ws = null; startPolling(); armOfflineWarning(); scheduleReconnect(); scheduleHealthCheck(); return; }
 
     ws.onopen = () => {
       reconnectDelay = 800;
@@ -831,31 +1026,32 @@
       let data;
       try { data = JSON.parse(msg.data); } catch { return; }
       if (data.type === 'state') {
-        awaitingState = false;
-        if (connWarnTimer) { clearTimeout(connWarnTimer); connWarnTimer = null; }
-        if (healthTimer) { clearTimeout(healthTimer); healthTimer = null; }
+        noteStateArrived();
+        stopPolling();
+        reconnectDelay = 800;
         applyState(data);
       }
     };
     ws.onclose = () => {
       ws = null;
-      // Coupure normale sur Vercel (300 s max) : on se reconnecte sans alarmer ;
-      // le statut ne passe en erreur que si aucun état n'arrive après 2,5 s.
-      if (!connWarnTimer) {
-        connWarnTimer = setTimeout(() => {
-          connWarnTimer = null;
-          if (!awaitingState) return;
-          const pill = $('statusPill');
-          pill.classList.remove('on', 'warn'); pill.classList.add('err');
-          $('statusText').textContent = 'Serveur déconnecté — reconnexion…';
-        }, 2500);
-      }
+      startPolling();
+      if (!state) armOfflineWarning();
       scheduleReconnect();
       scheduleHealthCheck();
     };
     ws.onerror = () => { try { ws.close(); } catch { /* ignore */ } };
   }
-  connectWS();
+
+  // Si le WebSocket reste ouvert mais silencieux, le polling prend le relais.
+  setInterval(() => {
+    if (isFileMode) return;
+    if (!pollActive && Date.now() - lastStateAt > 2500) startPolling();
+  }, 1500);
+
+  // Polling immédiat (fonctionne partout, y compris sur Vercel), puis le
+  // WebSocket arrête le polling dès qu'un état arrive en temps réel.
+  startPolling();
+  initRealtime();
 
   // ── Actions jeu ───────────────────────────────────────────────────────────
   $('btnNext').addEventListener('click', async () => {

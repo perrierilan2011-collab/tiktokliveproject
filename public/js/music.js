@@ -1,6 +1,8 @@
-/* Musique de fond (playlist YouTube / YouTube Music ou liens audio directs)
-   partagée par l'overlay et l'aperçu du studio.
+/* Musique de fond (playlist YouTube / YouTube Music, playlist Deezer ou liens
+   audio directs) partagée par l'overlay et l'aperçu du studio.
    - YouTube : API IFrame officielle (playlist ou vidéo en boucle, volume 0–100).
+   - Deezer : API publique via le serveur (/api/deezer/resolve + /api/deezer/preview/:id),
+     extraits MP3 officiels de 30 s lus en séquence et en boucle.
    - Audio direct : <audio> séquentiel (plusieurs liens = playlist), boucle auto.
    Le lecteur est piloté par les réglages serveur : { url, volume (0–1), enabled }. */
 (function () {
@@ -11,7 +13,6 @@
   const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
   const UNSUPPORTED_HOSTS = [
     [/(^|\.)spotify\.com$/i, 'Spotify'],
-    [/(^|\.)deezer\.com$/i, 'Deezer'],
     [/(^|\.)music\.apple\.com$/i, 'Apple Music'],
     [/(^|\.)soundcloud\.com$/i, 'SoundCloud'],
     [/(^|\.)tidal\.com$/i, 'Tidal'],
@@ -56,16 +57,39 @@
     return null;
   }
 
+  /** Détecte un lien Deezer (playlist, titre, album, ou lien court link.deezer.com). */
+  function parseDeezer(token) {
+    let s = String(token || '').trim();
+    if (!s) return null;
+    if (/^(www\.|m\.)?(deezer\.com|link\.deezer\.com|deezer\.page\.link)\//i.test(s)) s = 'https://' + s;
+    let u;
+    try { u = new URL(s); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase().replace(/^www\.|^m\./, '');
+    if (host === 'link.deezer.com' || host === 'deezer.page.link') return { shortUrl: u.href };
+    if (host !== 'deezer.com') return null;
+    const m = /\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(playlist|track|album)\/(\d+)/i.exec(u.pathname);
+    if (m) return { kind: m[1].toLowerCase(), id: m[2] };
+    return { unknown: true, url: u.href };
+  }
+
   /** Analyse un champ texte : une URL par ligne (ou séparées par des espaces). */
   function parseSources(text) {
     const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
     const youtubes = [];
+    const deezers = [];
     const audios = [];
     const invalid = [];
     const unsupported = [];
     for (const tok of tokens) {
       const yt = parseYouTube(tok);
       if (yt) { youtubes.push(yt); continue; }
+      const dz = parseDeezer(tok);
+      if (dz) {
+        if (dz.unknown) invalid.push(tok);
+        else deezers.push(dz);
+        continue;
+      }
       if (/^(https?:\/\/|\/)/i.test(tok)) {
         const svc = unsupportedService(tok);
         if (svc) unsupported.push({ token: tok, service: svc });
@@ -76,30 +100,42 @@
     }
     let kind = 'none';
     if (youtubes.length) kind = 'youtube';
+    else if (deezers.length) kind = 'deezer';
     else if (audios.length) kind = 'audio';
-    return { kind, youtubes, audios, invalid, unsupported };
+    return { kind, youtubes, deezers, audios, invalid, unsupported };
   }
 
   function describe(text) {
     const parsed = parseSources(text);
     const hasText = String(text || '').trim().length > 0;
+    const kinds = [];
+    if (parsed.youtubes.length) kinds.push('youtube');
+    if (parsed.deezers.length) kinds.push('deezer');
+    if (parsed.audios.length) kinds.push('audio');
     let message;
-    if (!parsed.youtubes.length && !parsed.audios.length) {
+    if (!kinds.length) {
       if (parsed.unsupported.length) {
-        message = parsed.unsupported[0].service + " n'est pas lisible directement : utilise une playlist YouTube / YouTube Music ou un lien audio direct (.mp3).";
+        message = parsed.unsupported[0].service + " n'est pas lisible directement : utilise une playlist YouTube / YouTube Music, une playlist Deezer ou un lien audio direct (.mp3).";
       } else {
         message = hasText
-          ? 'Lien non reconnu : colle une playlist YouTube / YouTube Music ou un lien audio direct (https://…mp3).'
+          ? 'Lien non reconnu : colle une playlist YouTube / YouTube Music, une playlist Deezer ou un lien audio direct (https://…mp3).'
           : 'Aucune playlist configurée.';
       }
-    } else if (parsed.youtubes.length && parsed.audios.length) {
-      message = 'Mélange de liens YouTube et audio : seule la playlist YouTube est lue (garde un seul type de lien).';
+    } else if (kinds.length > 1) {
+      const labels = { youtube: 'YouTube', deezer: 'Deezer', audio: 'audio direct' };
+      message = 'Mélange de liens (' + kinds.map(k => labels[k]).join(' + ') + ') : seul le type ' + labels[parsed.kind] + ' est lu (garde un seul type de lien).';
     } else if (parsed.kind === 'youtube') {
       message = parsed.youtubes[0].listId ? 'Playlist YouTube détectée ✓' : 'Vidéo YouTube détectée ✓';
+    } else if (parsed.kind === 'deezer') {
+      const dz = parsed.deezers[0];
+      if (dz.shortUrl) message = 'Lien Deezer détecté ✓ (extraits de 30 s)';
+      else if (dz.kind === 'playlist') message = 'Playlist Deezer détectée ✓ (extraits de 30 s)';
+      else if (dz.kind === 'track') message = 'Titre Deezer détecté ✓ (extrait de 30 s)';
+      else message = 'Album Deezer détecté ✓ (extraits de 30 s)';
     } else {
       message = parsed.audios.length > 1 ? parsed.audios.length + ' pistes audio détectées ✓' : 'Lien audio direct détecté ✓';
     }
-    if (parsed.unsupported.length && (parsed.youtubes.length || parsed.audios.length)) {
+    if (parsed.unsupported.length && kinds.length) {
       message += ' (' + parsed.unsupported[0].service + ' ignoré)';
     }
     return { ...parsed, message };
@@ -155,27 +191,38 @@
       this.rawUrl = '';
       this.kind = 'none';
       this.wantPlay = false;
-      this._parsed = { kind: 'none', youtubes: [], audios: [], invalid: [], unsupported: [] };
+      this._parsed = { kind: 'none', youtubes: [], deezers: [], audios: [], invalid: [], unsupported: [] };
       // YouTube
       this.yt = null;
       this.ytReady = false;
       this.ytGen = 0;
       this._ytStarted = false;
       this._ytLabel = 'Lecture YouTube';
-      // Audio direct
+      // Audio direct / Deezer (même lecteur <audio> séquentiel)
       this.audio = null;
       this.audioTracks = [];
+      this.trackLabels = [];
       this.audioIndex = 0;
       this._trackSeq = 0;
       this._audioTriedProxy = false;
       this._audioFailCount = 0;
       this._blockedHandler = null;
+      this.deezerInfo = null;
+      this._deezerGen = 0;
       this.status = { state: 'idle', message: 'Aucune playlist configurée.' };
       this._updateDataset();
     }
 
     _sourceLabel() {
       if (this.kind === 'youtube') return this._ytLabel;
+      if (this.kind === 'deezer') {
+        if (!this.audioTracks.length) return this.deezerInfo && this.deezerInfo.title ? 'Deezer : ' + this.deezerInfo.title : 'Deezer';
+        const label = this.trackLabels[this.audioIndex] || '';
+        const base = this.audioTracks.length > 1
+          ? 'Playlist Deezer ' + (this.audioIndex + 1) + '/' + this.audioTracks.length
+          : 'Extrait Deezer';
+        return label ? base + ' — ' + label : base;
+      }
       if (this.kind === 'audio') {
         return this.audioTracks.length > 1
           ? 'Lecture audio ' + (this.audioIndex + 1) + '/' + this.audioTracks.length
@@ -192,7 +239,7 @@
       c.dataset.musicKind = this.kind;
       c.dataset.musicEnabled = this.enabled ? '1' : '0';
       c.dataset.musicVolume = String(Math.round(this.volume * 100));
-      c.dataset.musicTrack = this.kind === 'audio' && this.audioTracks.length
+      c.dataset.musicTrack = (this.kind === 'audio' || this.kind === 'deezer') && this.audioTracks.length
         ? (this.audioIndex + 1) + '/' + this.audioTracks.length
         : '';
       c.dataset.musicSource = this._sourceLabel();
@@ -243,13 +290,15 @@
         if (this.yt && this.ytReady) {
           try { this.yt.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
         }
-      } else if (this.kind === 'audio' && this.audio) {
+      } else if ((this.kind === 'audio' || this.kind === 'deezer') && this.audio) {
         try { this.audio.volume = this.volume; } catch { /* ignore */ }
       }
       this._updateDataset();
     }
 
     _rebuild(parsed) {
+      this._deezerGen++;
+      this.deezerInfo = null;
       this._destroyYouTube();
       this._destroyAudio();
       this._parsed = parsed;
@@ -259,6 +308,10 @@
         this.kind = 'youtube';
         this._ytLabel = src.listId ? 'Lecture de la playlist YouTube' : 'Lecture YouTube';
         if (this.wantPlay) this._startYouTube(src);
+        else this._setStatus('paused', 'Musique en pause');
+      } else if (parsed.kind === 'deezer' && parsed.deezers && parsed.deezers.length) {
+        this.kind = 'deezer';
+        if (this.wantPlay) this._startDeezer(parsed.deezers[0]);
         else this._setStatus('paused', 'Musique en pause');
       } else if (parsed.kind === 'audio' && parsed.audios.length) {
         this._startAudio(parsed.audios);
@@ -282,6 +335,20 @@
           // API encore en cours de chargement : onReady lancera playVideo.
           this._setStatus('loading', 'Chargement de la playlist YouTube…');
         }
+      } else if (this.kind === 'deezer') {
+        const src = this._parsed.deezers && this._parsed.deezers[0];
+        if (!src) return;
+        const a = this.audio;
+        if (!a || !this.audioTracks.length) {
+          this._startDeezer(src);
+          return;
+        }
+        if (!a.getAttribute('src') || a._dtlFailed) {
+          this._audioFailCount = 0;
+          this._loadAudioTrack(false);
+        } else {
+          this._playAudio();
+        }
       } else if (this.kind === 'audio') {
         const a = this.audio;
         if (!a) return;
@@ -300,7 +367,7 @@
           try { this.yt.pauseVideo(); } catch { /* ignore */ }
         }
         this._setStatus('paused', 'Musique en pause');
-      } else if (this.kind === 'audio') {
+      } else if (this.kind === 'audio' || this.kind === 'deezer') {
         if (this.audio) {
           try { this.audio.pause(); } catch { /* ignore */ }
         }
@@ -442,7 +509,7 @@
       });
     }
 
-    // ── Liens audio directs ────────────────────────────────────────────────
+    // ── Liens audio directs et playlists Deezer ────────────────────────────
     _destroyAudio() {
       if (this.audio) {
         try { this.audio.pause(); } catch { /* ignore */ }
@@ -450,14 +517,60 @@
         this.audio = null;
       }
       this.audioTracks = [];
+      this.trackLabels = [];
       this.audioIndex = 0;
       this._audioTriedProxy = false;
       this._audioFailCount = 0;
     }
 
-    _startAudio(tracks) {
-      this.kind = 'audio';
+    _startDeezer(src) {
+      const gen = ++this._deezerGen;
+      this.kind = 'deezer';
+      this.deezerInfo = null;
+      this._destroyAudio();
+      this._setStatus('loading', 'Chargement de la playlist Deezer…');
+      const query = src.shortUrl
+        || (src.kind === 'track'
+          ? 'https://www.deezer.com/track/' + src.id
+          : src.kind === 'album'
+            ? 'https://www.deezer.com/album/' + src.id
+            : 'https://www.deezer.com/playlist/' + src.id);
+      fetch('/api/deezer/resolve?url=' + encodeURIComponent(query), { cache: 'no-store' })
+        .then(async (res) => {
+          let data = {};
+          try { data = await res.json(); } catch { /* ignore */ }
+          if (!res.ok) throw new Error(data.error || 'Impossible de charger la playlist Deezer.');
+          return data;
+        })
+        .then((data) => {
+          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+          const tracks = (Array.isArray(data.tracks) ? data.tracks : [])
+            .filter(t => t && t.id && t.hasPreview !== false);
+          if (!tracks.length) throw new Error("Aucun extrait lisible dans cette playlist Deezer.");
+          this.deezerInfo = {
+            id: String(data.id || ''),
+            kind: data.kind || 'playlist',
+            title: String(data.title || 'Deezer'),
+            trackCount: tracks.length,
+          };
+          const urls = tracks.map(t => '/api/deezer/preview/' + encodeURIComponent(t.id));
+          const labels = tracks.map(t => [t.artist, t.title].filter(Boolean).join(' — '));
+          this._startAudio(urls, 'deezer', labels);
+        })
+        .catch((err) => {
+          if (gen !== this._deezerGen || this.kind !== 'deezer') return;
+          const raw = (err && err.message) || '';
+          const msg = !raw || /failed to fetch|networkerror|load failed/i.test(raw)
+            ? 'Impossible de joindre Deezer (vérifie ta connexion internet).'
+            : raw;
+          this._setStatus('error', msg);
+        });
+    }
+
+    _startAudio(tracks, kind, labels) {
+      this.kind = kind === 'deezer' ? 'deezer' : 'audio';
       this.audioTracks = tracks.slice();
+      this.trackLabels = Array.isArray(labels) ? labels.slice() : [];
       this.audioIndex = 0;
       this._audioFailCount = 0;
       this._audioTriedProxy = false;
@@ -485,7 +598,7 @@
       this.audio = a;
       this._updateDataset();
       if (this.wantPlay) {
-        this._setStatus('loading', 'Chargement de la musique…');
+        this._setStatus('loading', this.kind === 'deezer' ? 'Chargement des extraits Deezer…' : 'Chargement de la musique…');
         this._loadAudioTrack(false);
       } else {
         this._setStatus('paused', 'Musique en pause');
@@ -535,7 +648,7 @@
         if (!this.wantPlay) return;
         if (this.kind === 'youtube') {
           if (this.yt && this.ytReady) { try { this.yt.playVideo(); } catch { /* ignore */ } }
-        } else if (this.kind === 'audio') {
+        } else if (this.kind === 'audio' || this.kind === 'deezer') {
           this._playAudio();
         }
       };
@@ -559,6 +672,8 @@
       this._audioFailCount++;
       if (this.audioTracks.length > 1 && this._audioFailCount < this.audioTracks.length) {
         this._nextAudio(true);
+      } else if (this.kind === 'deezer') {
+        this._setStatus('error', "Impossible de lire les extraits Deezer. Vérifie le lien de la playlist puis réessaie.");
       } else {
         this._setStatus('error', "Impossible de lire ce lien audio. Vérifie qu'il pointe vers un fichier .mp3 valide.");
       }
@@ -575,6 +690,8 @@
     destroy() {
       this.wantPlay = false;
       this.rawUrl = '';
+      this._deezerGen++;
+      this.deezerInfo = null;
       this._destroyYouTube();
       this._destroyAudio();
       if (this._blockedHandler) {
@@ -587,5 +704,5 @@
     }
   }
 
-  window.LiveMusic = { Player, parseSources, parseYouTube, describe };
+  window.LiveMusic = { Player, parseSources, parseYouTube, parseDeezer, describe };
 })();

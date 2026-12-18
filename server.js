@@ -15,6 +15,7 @@ const { sanitizeUsername } = require('./lib/usernames');
 const { EventLog } = require('./lib/event-log');
 const { buildState } = require('./lib/state');
 const { Game } = require('./lib/game');
+const deezer = require('./lib/deezer');
 
 // Un seul processus Node sert tout : pages, API, WebSocket, moteur du jeu et
 // connexion TikTok réelle. C'est vrai en local, sur Render/Docker et sur Vercel
@@ -37,6 +38,11 @@ const app = express();
 const server = http.createServer(app);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
+// Jamais de cache CDN/navigateur sur les API dynamiques (surtout sur Vercel).
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // ── Uploads (mémoire, 8 Mo max en local / 4 Mo max sur Vercel) ─────────────
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
@@ -47,7 +53,11 @@ const game = new Game({ logos, store });
 const tiktok = new TikTokManager();
 const eventLog = new EventLog({ maxAgeMs: 30000, maxItems: 40 });
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+// WebSocket temps réel en local / Render / Docker. Sur Vercel, on exporte
+// directement l'application Express (handler (req, res) officiellement
+// supporté) et les clients utilisent le polling /api/state : c'est plus
+// fiable que le proxy http.Server et cela garde le site 100 % fonctionnel.
+const wss = ON_VERCEL ? null : new WebSocketServer({ server, path: '/ws' });
 
 function localBuildState(role) {
   return buildState({ role, game, store, tiktok, logos, events: eventLog.recent() });
@@ -65,7 +75,7 @@ function scheduleBroadcast() {
 }
 
 function broadcastStateLocal() {
-  if (!wss.clients.size) return;
+  if (!wss || !wss.clients.size) return;
   let pub = null;
   let ctrl = null;
   for (const ws of wss.clients) {
@@ -81,6 +91,7 @@ function broadcastStateLocal() {
 }
 
 function broadcastEventLocal(event) {
+  if (!wss) return;
   const payload = JSON.stringify({ type: 'event', event });
   for (const ws of wss.clients) {
     if (ws.readyState === 1) {
@@ -94,32 +105,34 @@ function sendLocalStateTo(ws) {
   try { ws.send(JSON.stringify({ type: 'state', ...localBuildState(ws.role) })); } catch { /* ignore */ }
 }
 
-wss.on('connection', (ws, req) => {
-  let role = 'overlay';
-  try {
-    const u = new URL(req.url, 'http://localhost');
-    if (u.searchParams.get('role') === 'control') role = 'control';
-  } catch { /* ignore */ }
-  ws.role = role;
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
-  ws.on('message', raw => {
+if (wss) {
+  wss.on('connection', (ws, req) => {
+    let role = 'overlay';
     try {
-      const msg = JSON.parse(raw.toString());
-      if (msg && msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+      const u = new URL(req.url, 'http://localhost');
+      if (u.searchParams.get('role') === 'control') role = 'control';
     } catch { /* ignore */ }
+    ws.role = role;
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('message', raw => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg && msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+      } catch { /* ignore */ }
+    });
+    ws.on('error', () => { /* ignore */ });
+    sendLocalStateTo(ws);
   });
-  ws.on('error', () => { /* ignore */ });
-  sendLocalStateTo(ws);
-});
 
-setInterval(() => {
-  for (const ws of wss.clients) {
-    if (ws.isAlive === false) { try { ws.terminate(); } catch { /* ignore */ } continue; }
-    ws.isAlive = false;
-    try { ws.ping(); } catch { /* ignore */ }
-  }
-}, 30000).unref?.();
+  setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) { try { ws.terminate(); } catch { /* ignore */ } continue; }
+      ws.isAlive = false;
+      try { ws.ping(); } catch { /* ignore */ }
+    }
+  }, 30000).unref?.();
+}
 
 // ── Boucle de jeu ───────────────────────────────────────────────────────────
 setInterval(() => {
@@ -127,7 +140,7 @@ setInterval(() => {
 }, 250);
 
 setInterval(() => {
-  if (wss.clients.size) broadcastStateLocal();
+  if (wss && wss.clients.size) broadcastStateLocal();
 }, 400);
 
 game.on('change', scheduleBroadcast);
@@ -144,8 +157,8 @@ tiktok.on('gift', gift => game.handleGift(gift));
 tiktok.on('like', count => game.handleLike(count));
 tiktok.on('viewers', n => game.setViewers(n));
 
-// Démarre le jeu dès le chargement du module (indispensable sur Vercel, où le
-// callback de server.listen() n'est pas appelé par le runtime serverless).
+// Démarre le jeu dès le chargement du module (indispensable sur Vercel, où
+// aucun callback de server.listen() n'est appelé par le runtime serverless).
 try { game.nextRound(); } catch (err) { console.error('[game] démarrage:', err); }
 if (!ON_VERCEL) {
   try { logos.startPrewarm(); } catch (err) { console.error('[logos] préchauffage:', err); }
@@ -178,11 +191,13 @@ function updateSettings(patch = {}) {
     }
   }
   // Mise en page : fusion bloc par bloc pour accepter les mises à jour partielles.
+  let layoutTouched = false;
   if (patch.layout && typeof patch.layout === 'object') {
     next.layout = next.layout && typeof next.layout === 'object' ? next.layout : {};
     for (const id of LAYOUT_BLOCKS) {
       if (patch.layout[id] && typeof patch.layout[id] === 'object') {
         next.layout[id] = { ...(next.layout[id] || {}), ...patch.layout[id] };
+        layoutTouched = true;
       }
     }
   }
@@ -193,8 +208,10 @@ function updateSettings(patch = {}) {
     if (patch[settingKey] !== undefined) {
       next.layout = next.layout && typeof next.layout === 'object' ? next.layout : {};
       next.layout[blockId] = { ...(next.layout[blockId] || {}), visible: !!patch[settingKey] };
+      layoutTouched = true;
     }
   }
+  if (layoutTouched) next.layoutUpdatedAt = Date.now();
   store.settings = sanitizeSettings(next);
   store.saveSettings();
   game.settings = store.settings;
@@ -211,7 +228,8 @@ function publicSettings(settings) {
     showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
     background: settings.background, masterVolume: settings.masterVolume,
     music: settings.music,
-    layout: settings.layout, username: settings.username,
+    layout: settings.layout, layoutUpdatedAt: Number(settings.layoutUpdatedAt) || 0,
+    username: settings.username,
   };
 }
 
@@ -263,11 +281,24 @@ function asyncRoute(fn) {
 
 // ── API ─────────────────────────────────────────────────────────────────────
 app.get('/api/health', asyncRoute(async (req, res) => {
-  res.json({ ok: true, time: Date.now(), mode: 'local', host: ON_VERCEL ? 'vercel' : 'node' });
+  res.json({
+    ok: true,
+    time: Date.now(),
+    mode: 'local',
+    host: ON_VERCEL ? 'vercel' : 'node',
+    node: process.version,
+    ws: !ON_VERCEL,
+    layoutUpdatedAt: Number(store.settings.layoutUpdatedAt) || 0,
+  });
 }));
 
 app.get('/api/state', asyncRoute(async (req, res) => {
   const role = req.query.role === 'control' ? 'control' : 'overlay';
+  // Sur Vercel (sans WebSocket), le polling de /api/state sert aussi de
+  // horloge au jeu : on avance la révélation / l'enchaînement automatique ici
+  // pour que le jeu continue même si les timers de l'instance sont gelés.
+  try { game.tick(); } catch (err) { console.error('[game] tick:', err); }
+  res.set('Cache-Control', 'no-store');
   res.json(localBuildState(role));
 }));
 
@@ -353,6 +384,26 @@ app.post('/api/simulate/gift', asyncRoute(async (req, res) => {
     count: Math.max(1, Math.min(9999, count)),
   });
   res.json({ ok: true, ...result });
+}));
+
+// ── Musique Deezer (API publique, extraits 30 s) ────────────────────────────
+app.get('/api/deezer/resolve', asyncRoute(async (req, res) => {
+  try {
+    const data = await deezer.resolveDeezer(String(req.query.url || ''));
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(400).json({ error: (err && err.message) || 'Lien Deezer invalide.' });
+  }
+}));
+
+app.get('/api/deezer/preview/:id', asyncRoute(async (req, res) => {
+  try {
+    const url = await deezer.getPreviewUrl(String(req.params.id || ''));
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, url);
+  } catch (err) {
+    res.status(404).json({ error: (err && err.message) || 'Extrait Deezer indisponible.' });
+  }
 }));
 
 // ── Logos ───────────────────────────────────────────────────────────────────
@@ -590,32 +641,32 @@ app.use((err, req, res, next) => {
 });
 
 // ── Démarrage ───────────────────────────────────────────────────────────────
-server.on('error', err => {
-  if (err && err.code === 'EADDRINUSE') {
-    console.error(`\n[serveur] Le port ${PORT} est déjà utilisé. Ferme l'autre instance ou lance avec PORT=4000.\n`);
-  } else {
-    console.error('[serveur] erreur:', err);
-  }
-  process.exit(1);
-});
+if (ON_VERCEL) {
+  // Sur Vercel : on exporte directement l'application Express (handler
+  // (req, res) officiel du preset Express). Pas de server.listen(), pas de
+  // proxy http.Server : le runtime appelle app(req, res) et tout fonctionne
+  // (pages, API, /api/state interrogé en polling par le studio et l'overlay).
+  console.log('🎯 Devine le Logo LIVE — fonction Vercel prête (moteur intégré, sans stockage externe)');
+} else {
+  server.on('error', err => {
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(`\n[serveur] Le port ${PORT} est déjà utilisé. Ferme l'autre instance ou lance avec PORT=4000.\n`);
+    } else {
+      console.error('[serveur] erreur:', err);
+    }
+    process.exit(1);
+  });
+  server.listen(PORT, () => {
+    console.log(`\n🎯 Devine le Logo LIVE — serveur prêt`);
+    console.log(`   Site / Studio : http://localhost:${PORT}/control`);
+    console.log(`   Overlay LIVE  : http://localhost:${PORT}/overlay`);
+    console.log(`   Accueil       : http://localhost:${PORT}/\n`);
+  });
+}
 
-// IMPORTANT : sur Vercel, @vercel/node intercepte http.Server.prototype.listen
-// pendant le chargement du module pour récupérer le serveur (WebSockets inclus).
-// Il faut donc TOUJOURS appeler server.listen(), même en production Vercel.
-server.listen(PORT, () => {
-  if (ON_VERCEL) {
-    console.log('🎯 Devine le Logo LIVE — fonction Vercel prête (moteur intégré, sans stockage externe)');
-    return;
-  }
-  console.log(`\n🎯 Devine le Logo LIVE — serveur prêt`);
-  console.log(`   Site / Studio : http://localhost:${PORT}/control`);
-  console.log(`   Overlay LIVE  : http://localhost:${PORT}/overlay`);
-  console.log(`   Accueil       : http://localhost:${PORT}/\n`);
-});
-
-// Vercel détecte l'application Express et l'export par défaut (http.Server, pour
-// les WebSockets). En local, `node server.js` écoute simplement sur PORT.
-module.exports = server;
+// En local, `node server.js` écoute sur PORT et exporte le serveur HTTP.
+// Sur Vercel, on exporte l'application Express (fonction (req, res)).
+module.exports = ON_VERCEL ? app : server;
 
 process.on('unhandledRejection', err => { console.warn('[unhandledRejection]', (err && err.message) || err); });
 process.on('uncaughtException', err => { console.error('[uncaughtException]', err); });

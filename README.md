@@ -4,7 +4,7 @@ Le jeu de devinettes de logos pour tes **lives TikTok** : les spectateurs devine
 
 Interface, messages et documentation en français. Les sons par défaut sont synthétisés : aucun fichier externe n'est nécessaire pour démarrer.
 
-> ☁️ **Déployable sur Vercel sans aucun stockage externe** : pas de Redis, pas d'Upstash, pas de daemon ni de variable à créer. Le jeu, le studio, l'overlay et la connexion TikTok tournent dans une seule fonction Vercel (`server.js`). Voir [Déployer sur Vercel](#-déployer-sur-vercel).
+> ☁️ **Déployable sur Vercel sans aucun stockage externe** : pas de Redis, pas d'Upstash, pas de daemon ni de variable à créer. Le jeu, le studio, l'overlay et la connexion TikTok tournent dans une seule fonction Vercel (`server.js`), avec un **polling HTTP automatique** côté studio et overlay (pas besoin de WebSocket sur Vercel). La **composition (mise en page)** est enregistrée côté serveur **et** dans le navigateur : elle est restaurée automatiquement même après un redémarrage d'instance Vercel. Voir [Déployer sur Vercel](#-déployer-sur-vercel).
 
 ---
 
@@ -15,10 +15,10 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 - **Cadeaux & alertes sons** : chaque cadeau déclenche une alerte animée (couleur, halo, confettis selon le palier) et un son. 4 paliers : petit (1–9 💎), moyen (10–49 💎), gros (50–199 💎), légendaire (200 💎 et +). Les cadeaux font aussi avancer la révélation (bonus par diamant réglable).
 - **Classements en direct** : Top cadeaux (diamants) et Top devineurs (points) affichés sur l'overlay et dans le studio.
 - **Sons personnalisables** : sons synthétisés inclus (Web Audio), ou **lien MyInstant** (page ou `.mp3` direct, résolu automatiquement), ou **upload de fichier audio** (mp3, wav, ogg, m4a, aac, flac, webm — 8 Mo max en local, 4 Mo max sur Vercel) par palier et pour la bonne réponse.
-- **Musique de fond (playlist)** : colle un lien de **playlist YouTube / YouTube Music** (ou une vidéo YouTube) ou plusieurs **liens audio directs** (.mp3, flux radio…). La musique est lue en boucle dans l'overlay, avec **volume réglable en direct** (0–100 %), activation on/off et bouton **Écouter un aperçu** dans le studio.
+- **Musique de fond (playlist)** : colle un lien de **playlist YouTube / YouTube Music** (ou une vidéo YouTube), une **playlist Deezer** (ou un titre / album Deezer, lu via les extraits officiels de 30 s) ou plusieurs **liens audio directs** (.mp3, flux radio…). La musique est lue en boucle dans l'overlay, avec **volume réglable en direct** (0–100 %), activation on/off et bouton **Écouter un aperçu** dans le studio.
 - **Logos à l'infini** : **322 marques** incluses (170 avec logo vectoriel Simple Icons, les autres via favicon Google / icône du site, avec placeholder de secours), tirage aléatoire **sans répétition**, et **logos personnalisés illimités** (image fichier ou URL + réponses acceptées).
 - **Overlay 1080 × 1920 très net** : header LIVE, carte logo, barre de révélation, bannière gagnant, top cadeaux, top devineurs, chat, alertes cadeaux, confettis. Le canvas du logo est rendu en **1440 × 1440** (logos vectoriels Simple Icons en grand format, icônes de site haute résolution privilégiées) pour une image bien plus nette dans TikTok LIVE Studio. Fond dégradé néon ou **transparent** (pour se superposer à ta caméra dans OBS / LIVE Studio).
-- **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau gagnant, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. Les positions sont enregistrées automatiquement et appliquées en direct.
+- **Éditeur visuel de mise en page** : dans le studio, un aperçu live de l'overlay permet de **déplacer les blocs à la souris** (en-tête, titre, carte logo, bandeau gagnant, progression, classements, chat), de les **masquer/afficher**, de changer leur **taille** et de tout réinitialiser. La **composition est enregistrée automatiquement** (serveur + navigateur) et appliquée en direct, même après un redémarrage de l'instance Vercel.
 - **Studio de contrôle** : connexion TikTok, aperçu du logo en cours **avec la réponse** (visible par toi seul), boutons Nouveau logo / Révéler / Pause, réglages, sons, classements, **simulateur** (faux cadeaux, faux messages, bouton « envoyer la bonne réponse ») pour tout tester sans être en live.
 - **Page d'accueil** vitrine avec démo animée et guide de lancement.
 
@@ -64,16 +64,18 @@ L'application est **prête à déployer telle quelle**, sans Upstash, sans Redis
 
 ### Comment ça marche (et ce qu'il faut savoir)
 
-Tout tourne dans **une seule fonction Vercel** (`server.js`) : pages, API, WebSocket `/ws`, moteur du jeu et connexion TikTok réelle. L'état du jeu vit dans la mémoire de l'instance de fonction (les fichiers importés et les réglages dans `/tmp`, propre à l'instance). Aucun stockage externe n'est utilisé.
+Tout tourne dans **une seule fonction Vercel** (`server.js`) : pages, API, moteur du jeu et connexion TikTok réelle. Sur Vercel, `server.js` exporte directement l'application Express (handler officiel du preset Express) et le studio / l'overlay se synchronisent par **polling HTTP de `/api/state`** toutes les ~0,7 s (avec alertes cadeaux et enchaînement automatique). En local, sur Render et Docker, le WebSocket `/ws` reste utilisé en temps réel (les clients basculent automatiquement du WebSocket au polling si besoin). L'état du jeu vit dans la mémoire de l'instance de fonction (les fichiers importés et les réglages dans `/tmp`, propre à l'instance). Aucun stockage externe n'est utilisé.
 
-- **Redémarrages d'instance** : si Vercel recycle l'instance (après une longue période d'inactivité, un redéploiement, ou un changement d'instance), le jeu repart du logo #1 et la connexion TikTok est perdue : clique simplement à nouveau sur **Connecter**. Pendant un live, laisse l'overlay (et/ou le studio) ouvert pour garder l'instance active.
-- **WebSockets** : une connexion Vercel Functions est coupée au bout de **300 s** maximum. L'overlay et le studio se reconnectent discrètement (badge affiché seulement après ~2,5 s hors ligne) et l'état est interpolé localement entre deux messages pour une barre de progression fluide.
-- **Réglages et fichiers importés** : sur Vercel ils sont stockés dans `/tmp` (éphémère). Ils survivent tant que l'instance reste chaude, mais sont perdus si Vercel la redémarre. Limite d'upload : **4 Mo** par image/son (le corps des requêtes Vercel est limité à 4,5 Mo).
+- **Composition (mise en page) persistante** : la composition est enregistrée côté serveur (`settings.layout` + horodatage `layoutUpdatedAt`) et **sauvegardée dans le `localStorage` du navigateur** (clé `dtl-layout-v1`) par le studio et l'overlay. Si Vercel recycle l'instance et repart avec les positions par défaut, le studio (ou l'overlay, s'il est seul ouvert) réapplique automatiquement sa composition mémorisée et la renvoie au serveur. Les autres réglages (durée, musique, sons…) et les fichiers importés restent dans `/tmp` et ne survivent pas à un redémarrage d'instance.
+- **Redémarrages d'instance** : si Vercel recycle l'instance (après une longue période d'inactivité, un redéploiement, ou un changement d'instance), le jeu repart du logo #1, la connexion TikTok est perdue et les réglages autres que la composition reviennent aux valeurs par défaut : clique simplement à nouveau sur **Connecter**. Pendant un live, laisse l'overlay (et/ou le studio) ouvert pour garder l'instance active.
+- **WebSocket / polling** : en local la synchronisation est instantanée par WebSocket (`/ws`) ; sur Vercel, le WebSocket n'est pas nécessaire : le polling `/api/state` prend le relais immédiatement et met à jour l'overlay et le studio ~1 fois par seconde (badge « Reconnexion » affiché uniquement si aucun état n'arrive pendant ~2,5 s). La progression est interpolée localement entre deux états pour une barre fluide.
+- **Réglages et fichiers importés** : sur Vercel ils sont stockés dans `/tmp` (éphémère). Ils survivent tant que l'instance reste chaude, mais sont perdus si Vercel la redémarre (sauf la composition restaurée depuis le navigateur). Limite d'upload : **4 Mo** par image/son (le corps des requêtes Vercel est limité à 4,5 Mo).
 - **Une seule instance** : avec Fluid Compute, les requêtes de ton live (studio + overlay + API) sont servies par la même instance tant que le trafic reste faible. Évite d'ouvrir plusieurs studios ou de lancer plusieurs lives en parallèle sur le même déploiement.
 - **Région** : tu peux choisir la région des fonctions dans les réglages du projet Vercel (par défaut Washington `iad1`). Pour être plus proche de toi, choisis par exemple Paris (`cdg1`).
-- **Coûts** : les connexions WebSocket ouvertes comptent dans la mémoire provisionnée de Fluid Compute tant qu'elles restent actives ; ferme l'overlay/le studio quand tu ne fais pas de live.
+- **Coûts** : sur Vercel, garder l'overlay et le studio ouverts entretient l'instance et génère des requêtes de polling (~1 à 2 par seconde) ; ferme-les quand tu ne fais pas de live. En local, les WebSockets ouverts comptent dans la mémoire du processus.
 - **Sécurité** : `/control` est public par défaut. Toute personne connaissant l'URL peut piloter le jeu et voir la réponse. Protège `/control` et `/api/*` (Basic Auth, Cloudflare Access, mot de passe côté proxy…) si nécessaire. Les identifiants TikTok (clé API Euler Stream, cookie `sessionid`) sont stockés dans `/tmp` : ne partage pas l'URL du studio.
-- **Pages & 404 après redéploiement** : les pages HTML sont dans `views/` (incluses automatiquement dans la fonction par le preset Express de Vercel) et servies par des routes explicites `/`, `/control` et `/overlay`. `vercel.json` inclut aussi `public/**` (CSS/JS/favicon) et `views/**` dans `includeFiles`. Après un nouveau push, attends la fin du déploiement puis fais **Redeploy** si nécessaire (et vide le cache du navigateur si l'ancien 404 persiste).
+- **Pages & 404 après redéploiement** : les pages HTML sont dans `views/` (incluses automatiquement dans la fonction par le preset Express de Vercel) et servies par des routes explicites `/`, `/control` et `/overlay`. `vercel.json` inclut aussi `public/**` (CSS/JS/favicon) via `"includeFiles": "public/**"` — **une chaîne**, pas un tableau (le schéma Vercel rejette les tableaux pour ce champ et le build échoue). Après un nouveau push, attends la fin du déploiement puis fais **Redeploy** si nécessaire (et vide le cache du navigateur si l'ancien 404 persiste).
+- **Vérifier que la fonction Vercel répond** : ouvre `https://ton-projet.vercel.app/api/health` → tu dois voir `{"ok":true,"mode":"local","host":"vercel","ws":false,...}`. Les pages `/control` et `/overlay` doivent répondre 200. En cas de `FUNCTION_INVOCATION_FAILED`, ouvre Vercel → Deployments → dernier déploiement → **Runtime Logs** pour voir l'erreur exacte, puis **Redeploy**.
 
 ### Variables d'environnement
 
@@ -114,13 +116,13 @@ Aucune variable n'est obligatoire sur Vercel : la clé API Euler Stream peut êt
 | Fond de l'overlay | dégradé néon | Ou **transparent** pour incruster l'overlay sur ta caméra. |
 | Afficher le chat / Top cadeaux / Top devineurs | activés | Masquent ou affichent les panneaux sur l'overlay (synchronisé avec la visibilité des blocs dans l'éditeur de mise en page). |
 | Volume des alertes & sons | `85 %` | Volume maître des sons d'alerte (cadeaux / victoire) de l'overlay. |
-| Musique de fond | désactivée | Lien de playlist YouTube / YouTube Music ou liens audio directs, volume dédié (défaut `40 %`) et activation. Voir [Musique de fond](#-musique-de-fond-playlist). |
+| Musique de fond | désactivée | Lien de playlist YouTube / YouTube Music, de playlist Deezer (extraits de 30 s) ou liens audio directs, volume dédié (défaut `40 %`) et activation. Voir [Musique de fond](#-musique-de-fond-playlist). |
 
 **Score d'une bonne réponse :** `100 + (1 − progression) × 100` points, arrondi. Autrement dit, une réponse trouvée au tout début (progression ≈ 0) rapporte ~200 points, une réponse quand le logo est presque net rapporte ~100 points. Le premier à trouver déclenche la phase « révélé », affiche la bannière gagnant, joue le son de victoire et lance les confettis.
 
 **Anti-spam :** un même message identique renvoyé par un joueur dans les 3 dernières secondes est ignoré. Les mots vides courants (« je pense que c'est… », « le logo », etc.) sont retirés avant comparaison, et les alias de chaque marque sont acceptés (ex. `mcdo` pour McDonald's, `yt` pour YouTube, `ps5` pour PlayStation).
 
-Le jeu est **piloté par le serveur** : l'overlay ne reçoit jamais le nom de la marque tant que la phase n'est pas « révélé » (il reçoit seulement l'image, la catégorie comme indice et la progression). L'overlay et le studio se synchronisent par WebSocket (`/ws?role=overlay|control`) et HTTP.
+Le jeu est **piloté par le serveur** : l'overlay ne reçoit jamais le nom de la marque tant que la phase n'est pas « révélé » (il reçoit seulement l'image, la catégorie comme indice et la progression). L'overlay et le studio se synchronisent par WebSocket (`/ws?role=overlay|control`) en local/Render/Docker et par polling HTTP (`/api/state?role=overlay|control`) sur Vercel ou en cas de coupure.
 
 ### 🎨 Mise en page du live (éditeur visuel)
 
@@ -131,7 +133,9 @@ Dans le studio, la carte **« Mise en page du live »** affiche un aperçu live 
 - **masquer / afficher** chaque bloc avec l'œil 👁 dans la liste (les blocs masqués restent visibles en fantôme dans l'éditeur pour pouvoir les repositionner) ;
 - **tout réinitialiser** ou **rafraîchir l'aperçu**.
 
-Les positions sont stockées dans `settings.layout` (`x`, `y`, `scale`, `visible` par bloc) et enregistrées automatiquement à chaque déplacement ; l'overlay ouvert dans TikTok LIVE Studio les applique immédiatement.
+Les positions sont stockées dans `settings.layout` (`x`, `y`, `scale`, `visible` par bloc) avec un horodatage `settings.layoutUpdatedAt`, enregistrées automatiquement à chaque déplacement sur le serveur (`POST /api/settings`) **et** dans le `localStorage` du navigateur (clé `dtl-layout-v1`). L'overlay ouvert dans TikTok LIVE Studio les applique immédiatement.
+
+- **Persistance après redémarrage** : si l'instance Vercel redémarre (réglages serveur revenus par défaut, `layoutUpdatedAt: 0`), le studio ou l'overlay compare la composition mémorisée dans le navigateur avec celle du serveur et **restaure automatiquement la plus récente** (puis la renvoie au serveur pour que l'autre page la retrouve). En cas d'erreur réseau, la composition reste sauvegardée localement et l'envoi est retenté automatiquement. Pour repartir d'une composition vierge sur un navigateur donné, utilise **Tout réinitialiser** puis enregistre (ou vide le stockage du site).
 
 ---
 
@@ -166,13 +170,14 @@ Les sons distants sont relus via un proxy serveur (`/api/sound-proxy`) pour évi
 Dans le studio, la carte **« Musique de fond (playlist) »** permet de diffuser une playlist en fond pendant le live :
 
 - **Playlist YouTube / YouTube Music** : colle un lien du type `https://www.youtube.com/playlist?list=...` ou `https://music.youtube.com/playlist?list=...` (une vidéo YouTube simple ou un lien `watch?v=...&list=...` fonctionne aussi). La playlist est lue **en boucle** dans l'overlay via le lecteur officiel YouTube (son uniquement, lecteur caché). La vidéo doit autoriser la lecture intégrée.
+- **Playlist Deezer** : colle un lien de playlist `https://www.deezer.com/fr/playlist/...` (ou un lien court `https://link.deezer.com/...`, un titre `/track/...` ou un album `/album/...`). Le serveur interroge l'API publique Deezer (`/api/deezer/resolve`) et récupère pour chaque titre un **extrait MP3 officiel de 30 s** (sans clé ni compte). Les extraits sont lus **en séquence puis en boucle** dans l'overlay ; chaque lecture demande une URL fraîche au serveur (`/api/deezer/preview/:id`) car les liens Deezer expirent au bout de ~15 min. Les titres sans extrait sont ignorés (jusqu'à 100 titres par playlist).
 - **Liens audio directs** : colle une ou plusieurs URL de fichiers audio ou de flux (`.mp3`, `.wav`, `.ogg`, `.m4a`, flux radio…) **une par ligne** ; elles sont lues dans l'ordre puis en boucle. Les liens `http://` sont relayés automatiquement par le serveur (`/api/sound-proxy`) pour éviter le blocage « contenu mixte » en HTTPS.
 - **Volume de la musique** : curseur dédié de **0 à 100 %** (indépendant du volume des alertes). Le changement est appliqué **en direct** dans l'overlay ouvert dans TikTok LIVE Studio.
 - **Activer la musique dans l'overlay** : case à cocher pour couper / réactiver la musique sans effacer le lien.
 - **▶ Écouter un aperçu** : lit la playlist directement dans le studio (avec le volume courant) pour vérifier le son avant le live. Le bouton devient **⏹ Arrêter l'aperçu**.
 - **Enregistrer le lien** : le lien est aussi enregistré automatiquement quand tu quittes le champ. Les réglages sont stockés dans `settings.music` (`url`, `volume`, `enabled`).
 
-> ⚠️ Les liens **Spotify**, **Deezer**, **Apple Music**, **SoundCloud** ou **Tidal** ne sont **pas** lisibles directement (pas de flux audio public avec contrôle du volume) : utilise une playlist YouTube / YouTube Music ou des liens audio directs. Le studio te le signale dès que tu colles un lien non reconnu.
+> ⚠️ **Deezer** sans compte donne uniquement des **extraits de 30 s** officiels (pas la chanson complète) : c'est suffisant pour une ambiance de fond, mais attends-toi à des transitions toutes les 30 s. Les liens **Spotify**, **Apple Music**, **SoundCloud** ou **Tidal** ne sont **pas** lisibles directement (pas de flux audio public avec contrôle du volume) : utilise une playlist YouTube / YouTube Music, une playlist Deezer ou des liens audio directs. Le studio te le signale dès que tu colles un lien non reconnu.
 
 > 💡 Dans TikTok LIVE Studio / OBS, active le **son de la source Lien / Navigateur**. Si l'overlay est ouvert dans un navigateur classique, la lecture automatique peut être bloquée avant le premier clic : clique une fois dans la page pour lancer la musique. La musique est coupée dans l'aperçu d'édition de mise en page (iframe `?editor=1`) pour éviter un double son.
 
@@ -211,14 +216,16 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 
 | Méthode | Route | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | `{ ok: true, mode: 'local', host: 'node' \| 'vercel' }` |
-| `GET` | `/api/state?role=control\|overlay` | État complet du jeu (réponse masquée pour `overlay` avant révélation ; champs supplémentaires pour `control`). Inclut `clock`, `events[]` et `serverNow`. |
+| `GET` | `/api/health` | `{ ok: true, mode: 'local', host: 'node' \| 'vercel', node, ws, layoutUpdatedAt }` |
+| `GET` | `/api/state?role=control\|overlay` | État complet du jeu (réponse masquée pour `overlay` avant révélation ; champs supplémentaires pour `control`). Inclut `clock`, `events[]`, `settings.layout`, `settings.layoutUpdatedAt` et `serverNow`. Sert aussi de polling sur Vercel. |
+| `GET` | `/api/deezer/resolve?url=…` | Résout un lien Deezer (playlist, titre, album ou lien court) → `{ ok, kind, id, title, artist, tracks[] }` (extraits disponibles uniquement) |
+| `GET` | `/api/deezer/preview/:id` | Redirige (302) vers l'URL d'extrait MP3 Deezer **fraîche** du titre |
 | `POST` | `/api/connect` | `{ username, apiKey?, sessionId?, ttTargetIdc?, autoReconnect? }` — connexion au live TikTok |
 | `POST` | `/api/disconnect` | Déconnexion TikTok |
 | `POST` | `/api/game/next` | Lance un nouveau logo |
 | `POST` | `/api/game/reveal` | Révèle la réponse manuellement |
 | `POST` | `/api/game/pause` | `{ paused?: boolean }` — met en pause / reprend (sans argument : bascule) |
-| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`) |
+| `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `boostPerDiamond`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`). Toute modification de `layout` (ou des interrupteurs d'affichage) met à jour `layoutUpdatedAt`. |
 | `POST` | `/api/leaderboards/reset` | `{ which: 'gifts' \| 'guesses' \| 'stats' \| 'all' }` |
 | `POST` | `/api/simulate/guess` | `{ username, message }` — simule un message de chat |
 | `POST` | `/api/simulate/gift` | `{ username, giftName, diamonds, count }` — simule un cadeau |
@@ -231,7 +238,7 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/sounds/reset` | `{ target }` — revient au son synthétisé |
 | `GET` | `/api/resolve-sound?url=…` | Résout une URL MyInstant en URL mp3 directe |
 | `GET` | `/api/sound-proxy?url=…` | Proxy audio avec cache mémoire |
-| `WS` | `/ws?role=overlay\|control` | État initial à la connexion, puis `{ type: 'state', … }` à chaque publication et `{ type: 'event', event }`. Les événements sont aussi inclus dans `state.events[]` avec un identifiant unique pour la déduplication. |
+| `WS` | `/ws?role=overlay\|control` | **Local / Render / Docker** : état initial à la connexion, puis `{ type: 'state', … }` à chaque publication et `{ type: 'event', event }`. Sur Vercel, ce WebSocket n'est pas exposé : le studio et l'overlay interrogent `/api/state?role=…` en polling. Les événements sont aussi inclus dans `state.events[]` avec un identifiant unique pour la déduplication. |
 
 ---
 
@@ -253,7 +260,9 @@ data/
 
 ### Sur Vercel
 
-Aucun stockage externe : l'état du jeu est en mémoire dans l'instance de fonction, et les fichiers (réglages, classements, uploads, cache logos) sont écrits dans `/tmp/dtl-data/` — propre à l'instance et **éphémère**. Si Vercel redémarre ou remplace l'instance (inactivité prolongée, redéploiement), le jeu repart à zéro : reconnecte simplement ton pseudo TikTok dans le studio.
+Aucun stockage externe : l'état du jeu est en mémoire dans l'instance de fonction, et les fichiers (réglages, classements, uploads, cache logos) sont écrits dans `/tmp/dtl-data/` — propre à l'instance et **éphémère**. Si Vercel redémarre ou remplace l'instance (inactivité prolongée, redéploiement), le jeu repart de zéro : reconnecte simplement ton pseudo TikTok dans le studio.
+
+**Seule exception, la composition (mise en page) est conservée** : elle est enregistrée dans le navigateur (`localStorage`, clé `dtl-layout-v1`) en plus du serveur, et le studio ou l'overlay la restaure automatiquement sur la nouvelle instance (voir [Mise en page du live](#-mise-en-page-du-live-éditeur-visuel)).
 
 > Les identifiants TikTok sensibles (clé API Euler Stream, cookie `sessionid`) sont enregistrés en clair dans `settings.json` (local) ou `/tmp/dtl-data/settings.json` (Vercel) : ne partage pas ces données et ne les commit pas.
 
@@ -285,8 +294,10 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 
 | Problème | Solution |
 | --- | --- |
-| Sur Vercel, le jeu est revenu au logo #1 et TikTok est déconnecté | L'instance de fonction a été redémarrée par Vercel (inactivité, redéploiement…). Reconnecte ton pseudo TikTok dans le studio ; garde l'overlay ou le studio ouvert pendant le live pour maintenir l'instance active. |
-| Le build Vercel échoue avec `unused_function` | Vérifie que `vercel.json` contient bien `"framework": "express"`, que `functions` cible `server.js` et que `includeFiles` est bien un tableau (`["public/**", "views/**"]`, déjà configuré dans le dépôt). |
+| Sur Vercel, le jeu est revenu au logo #1 et TikTok est déconnecté | L'instance de fonction a été redémarrée par Vercel (inactivité, redéploiement…). Reconnecte ton pseudo TikTok dans le studio ; garde l'overlay ou le studio ouvert pendant le live pour maintenir l'instance active. La composition (mise en page) est elle restaurée automatiquement depuis le navigateur. |
+| Sur Vercel, toutes les pages renvoient 500 `FUNCTION_INVOCATION_FAILED` | Ouvre Vercel → Deployments → dernier déploiement → **Runtime Logs** pour lire l'erreur, puis **Redeploy**. Le dépôt exporte maintenant directement l'application Express sur Vercel (plus de dépendance à `http.Server.listen` ni aux WebSockets) et charge `tiktok-live-connector` uniquement à la demande lors de la connexion TikTok : `/api/health`, `/control` et `/overlay` doivent répondre 200 même sans connexion TikTok. |
+| Le build Vercel échoue avec `unused_function` ou une erreur de schéma `vercel.json` | Vérifie que `vercel.json` contient bien `"framework": "express"`, que `functions` cible `server.js` et que `includeFiles` est bien une **chaîne** (`"public/**"`, déjà configuré dans le dépôt) — un tableau est refusé par le schéma Vercel. Les pages `views/` sont ajoutées automatiquement par le preset Express. |
+| Ma composition (positions des blocs) revient aux valeurs par défaut sur Vercel | Vérifie que tu ouvres le studio et l'overlay sur la **même adresse** (le `localStorage` est propre au domaine) et que le navigateur n'est pas en navigation privée / stockage vidé. La composition est renvoyée au serveur dès que le studio ou l'overlay se charge ; tu peux vérifier `settings.layoutUpdatedAt` dans `/api/state`. |
 | 404 « La page n'existe pas » sur Vercel après un redéploiement | Vérifie que le dernier commit est bien déployé (Vercel → Deployments → **Redeploy** si besoin), puis ouvre l'URL de **production** (`/`, `/control` ou `/overlay`). Les pages sont désormais dans `views/` et servies par des routes explicites ; vide aussi le cache du navigateur. |
 | « La page n'existe pas » quand je clique sur les boutons en local | La page a été ouverte sans serveur (fichier `views/index.html` en double-clic, Live Server, aperçu statique). Lance `npm start` puis ouvre **`http://localhost:3000`**, ou utilise l'URL Vercel de production. |
 | Erreur 401 « Anonymous access is not available » / « x-api-key » | TikTok exige une **clé API Euler Stream gratuite** depuis ce réseau (surtout sur Vercel). Crée-la sur [eulerstream.com](https://www.eulerstream.com/), colle-la dans le champ **Clé API Euler Stream** de la carte *Connexion TikTok LIVE* puis reconnecte-toi. Si tu avais déjà tenté une connexion sans clé, le serveur réinitialise automatiquement le client pour prendre la nouvelle clé en compte. |
@@ -295,14 +306,15 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 | La connexion TikTok échoue ou se coupe | Vérifie ta connexion internet, laisse « Reconnexion automatique » cochée. En cas de blocage réseau, renseigne aussi les cookies `sessionid` / `tt-target-idc` (optionnels) dans les options avancées. Le pseudo saisi est mémorisé dans les réglages. |
 | Le lien ne s'affiche pas dans TikTok LIVE Studio | L'URL doit être **HTTPS**, publique et accessible depuis la machine du live. `localhost` ne fonctionne pas dans le lecteur de LIVE Studio (utilise Vercel, un tunnel ou un hébergement). Vérifie aussi la résolution personnalisée **1080 × 1920**. |
 | Pas de son dans l'overlay | Active le son de la source *Lien* / *Navigateur* dans LIVE Studio / OBS, monte le **Volume des alertes & sons** dans le studio, clique sur **Tester** pour vérifier le palier. Sur un navigateur, clique une fois dans la page pour autoriser l'audio. |
-| La musique de fond ne se lance pas | Vérifie que **Activer la musique dans l'overlay** est coché, que le volume de la musique n'est pas à 0 % et clique sur **▶ Écouter un aperçu** dans la carte *Musique de fond* pour tester le lien. Pour YouTube : la vidéo doit exister et autoriser la lecture intégrée ; les liens Spotify / Deezer ne sont pas lisibles directement (utilise une playlist YouTube ou un lien `.mp3`). Dans LIVE Studio / OBS, active le son de la source *Lien* / *Navigateur*. |
+| La musique de fond ne se lance pas | Vérifie que **Activer la musique dans l'overlay** est coché, que le volume de la musique n'est pas à 0 % et clique sur **▶ Écouter un aperçu** dans la carte *Musique de fond* pour tester le lien. Pour YouTube : la vidéo doit exister et autoriser la lecture intégrée. Pour Deezer : vérifie que le lien est bien une playlist / un titre public (pas privé) et que le message d'erreur sous le champ n'indique pas un lien non reconnu ; seuls les titres avec extrait de 30 s sont lus. Les liens Spotify / Apple Music / SoundCloud / Tidal ne sont pas lisibles directement (utilise une playlist YouTube, Deezer ou un lien `.mp3`). Dans LIVE Studio / OBS, active le son de la source *Lien* / *Navigateur*. |
+| Le lien de playlist Deezer est refusé | Colle l'URL complète ouverte dans Deezer (`https://www.deezer.com/fr/playlist/1234567890`), ou le lien de partage `https://link.deezer.com/...` (résolu automatiquement par le serveur). Une playlist privée ou supprimée renvoie « introuvable » ; une playlist vide ou sans extrait lisible n'affiche rien. |
 | Upload refusé sur Vercel (« Fichier trop volumineux ») | La limite est de **4 Mo** sur Vercel (4,5 Mo de corps HTTP max). Compresse l'image ou le son, ou héberge-le derrière une URL (`imageUrl` / lien audio). |
 | Un logo est un simple carré coloré avec une lettre | La marque n'a pas de logo Simple Icons et la récupération favicon/icône du site a échoué (site injoignable ou sans icône). Réessaie plus tard (cache 14 jours) ou ajoute l'image en logo personnalisé. |
 | Le logo reste flou / pixelisé trop longtemps | Ajuste **Durée de révélation**, **Floutage / pixelisation de départ** (essaie 100 % pour un rendu extrême) et **Bonus par diamant** dans les réglages. |
 | Le logo est flou dans TikTok LIVE Studio | Vérifie que la source *Lien* est bien en **1080 × 1920** (qualité maximale), que la connexion est suffisante et recharge l'overlay après un redéploiement. L'overlay rend désormais le logo en 1440 × 1440 et force des icônes vectorielles / haute résolution. |
 | Les blocs de l'overlay ne sont pas là où je veux | Ouvre la carte **Mise en page du live** du studio : glisse les blocs à la souris, règle leur taille ou utilise **Tout réinitialiser**. |
 | Le port 3000 est déjà utilisé | Lance avec `PORT=4000 npm start` (PowerShell : `$env:PORT=4000; npm start`). |
-| L'overlay affiche « Reconnexion à l'overlay… » | La connexion WebSocket a atteint 300 s (normal sur Vercel) ou l'instance redémarre. La reconnexion est automatique et silencieuse ; le badge n'apparaît que si l'état tarde plus de ~2,5 s. |
+| L'overlay affiche « Reconnexion à l'overlay… » | Le serveur (local) est momentanément injoignable ou l'instance Vercel redémarre. Le studio et l'overlay retentent automatiquement (WebSocket en local, polling `/api/state` sur Vercel) ; le badge n'apparaît que si aucun état n'arrive pendant plus de ~2,5 s. Vérifie `/api/health`. |
 
 ---
 
@@ -318,7 +330,8 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   ├── pixel.js           # échelle de floutage 0–100 % → taille de bloc (jusqu'à 4×4)
 │   ├── tiktok.js          # connexion TikTok LIVE (chat, cadeaux, likes, reconnexion, clé Euler)
 │   ├── sounds.js          # paliers, résolution MyInstant, proxy audio
-│   ├── store.js           # réglages + persistance disque
+│   ├── deezer.js          # résolution des liens Deezer + URLs d'extraits 30 s fraîches
+│   ├── store.js           # réglages + persistance disque + layoutUpdatedAt
 │   ├── state.js           # construction de l'état client + interpolation (clock)
 │   ├── event-log.js       # événements récents avec identifiants uniques
 │   ├── blobstore.js       # stockage des fichiers importés (disque + cache mémoire)
@@ -346,7 +359,8 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 - Projet **non officiel**, sans lien avec TikTok. Il s'appuie sur la bibliothèque open source `tiktok-live-connector` ; TikTok peut modifier son API à tout moment et limiter/restreindre les connexions. Utilise-le dans le respect des conditions d'utilisation de TikTok et des droits des marques.
 - Les logos et marques affichés appartiennent à leurs propriétaires respectifs ; ils sont utilisés ici à des fins de jeu/divertissement.
 - N'expose pas ton studio de contrôle publiquement sans protection : toute personne connaissant l'URL `/control` peut piloter le jeu et voir la réponse en cours. Si besoin, place une authentification (Basic Auth, Cloudflare Access, VPN…) devant `/control` et `/api/*` côté proxy.
-- Sur Vercel, l'état du jeu et les fichiers importés ne sont pas persistants : un redémarrage d'instance remet le jeu à zéro (voir [Déployer sur Vercel](#-déployer-sur-vercel)).
+- Sur Vercel, l'état du jeu et les fichiers importés ne sont pas persistants : un redémarrage d'instance remet le jeu à zéro, à l'exception de la composition (mise en page) restaurée depuis le navigateur (voir [Déployer sur Vercel](#-déployer-sur-vercel)).
+- La musique Deezer repose sur les **extraits officiels de 30 s** fournis par l'API publique Deezer (sans compte ni clé) ; les liens d'écoute complète ne sont pas utilisés.
 
 ## 📄 Licence
 
