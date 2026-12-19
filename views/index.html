@@ -137,7 +137,7 @@
         <article class="lp-feature">
           <div class="lp-fico">📱</div>
           <h3>Prêt pour TikTok LIVE Studio</h3>
-          <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok, avec un rendu de logo haute définition (canvas 2048 × 2048) et sans flou de composition. Colle le lien dans une source « Lien » (ou une source navigateur OBS), active le son, et c'est parti.</p>
+          <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok, avec un rendu de logo haute définition (canvas 2048 × 2048) et sans flou de composition. Colle le lien dans une source « Lien », active <b>Turn on sound</b> (le son part directement dans le live, sans ouvrir Chrome) et c'est parti. Le <b>nom de la musique en cours</b> s'affiche sur l'overlay.</p>
         </article>
         <article class="lp-feature">
           <div class="lp-fico">🎨</div>
@@ -159,7 +159,7 @@
         <div class="lp-step">
           <div class="lp-step-num">2</div>
           <h3>Colle le lien dans TikTok LIVE Studio</h3>
-          <p>Ajouter une source → <b>Lien</b> → colle l'adresse de l'overlay → résolution personnalisée <b>1080 × 1920</b> → son activé. (OBS : Source navigateur 1080 × 1920.)</p>
+          <p>Ajouter une source → <b>Lien</b> → colle l'adresse de l'overlay → active <b>Turn on sound</b> → résolution personnalisée <b>1080 × 1920</b> → <b>Always keep active</b>. (OBS : Source navigateur 1080 × 1920 + « Contrôler l'audio via OBS » sans monitoring.)</p>
         </div>
         <div class="lp-step">
           <div class="lp-step-num">3</div>
@@ -185,11 +185,11 @@
       <div class="lp-faq">
         <details>
           <summary>Comment ajouter l'overlay dans TikTok LIVE Studio ?</summary>
-          <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active la résolution personnalisée et mets <b>1080 × 1920</b>, avec le son activé. TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
+          <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active <b>Turn on sound</b>, la résolution personnalisée <b>1080 × 1920</b> et <b>Always keep active</b> (puis clic droit → Plein écran → Ajuster à l'écran). TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
         </details>
         <details>
           <summary>Le son ne démarre pas ou je coupe le son de mon PC, que faire ?</summary>
-          <p>Les navigateurs bloquent la lecture automatique : clique une fois sur <b>Activer le son</b> dans le studio ou sur la pilule affichée sur l'overlay. Pour garder le son dans le live même si le son de ton PC est coupé, capture l'audio de la source navigateur dans OBS / TikTok LIVE Studio, ou ajoute la page <b>Audio du live</b> (<code>/audio</code>) comme source séparée.</p>
+          <p>Dans TikTok LIVE Studio, la source <b>Lien</b> avec <b>Turn on sound</b> envoie directement le son de l'overlay dans le live, sans ouvrir Chrome. L'overlay tente de démarrer le son automatiquement : si la pilule <b>Activer le son</b> apparaît (navigateur strict), clique une fois dessus. Pour ne pas l'entendre sur ton PC, désactive le <b>monitoring audio</b> de la source dans le mixeur de LIVE Studio (OBS : « Contrôler l'audio via OBS » sans monitoring). Tu peux aussi ajouter la page <b>Audio du live</b> (<code>/audio</code>) comme source séparée avec <code>/overlay?mute=1</code>.</p>
         </details>
         <details>
           <summary>Comment le chat et les cadeaux TikTok sont-ils récupérés ?</summary>

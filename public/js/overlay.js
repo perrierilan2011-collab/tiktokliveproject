@@ -47,6 +47,24 @@
   const soundPill = $('soundPill');
   const soundPillText = $('soundPillText');
   const soundPillIco = $('soundPillIco');
+  const musicNow = $('musicNow');
+  const musicNowText = $('musicNowText');
+  const musicNowBy = $('musicNowBy');
+  const musicNowCover = $('musicNowCover');
+  const musicNowIco = $('musicNowIco');
+  const guessShowcase = $('guessShowcase');
+  const gsList = $('gsList');
+  const gsSub = $('gsSub');
+  let showcaseTimer = null;
+  let showcaseHideTimer = null;
+  let nowCoverFailed = '';
+  if (musicNowCover) {
+    musicNowCover.addEventListener('error', () => {
+      nowCoverFailed = musicNowCover.getAttribute('src') || '';
+      musicNowCover.hidden = true;
+      if (musicNowIco) musicNowIco.hidden = false;
+    });
+  }
 
   // ── Mise en page personnalisée + mode éditeur (iframe du studio) ──────────
   const EDITOR = new URLSearchParams(location.search).get('editor') === '1';
@@ -58,6 +76,7 @@
     { id: 'logo', label: 'Carte du logo' },
     { id: 'winner', label: 'Bandeau premier trouveur / réponse' },
     { id: 'progress', label: 'Barre de progression' },
+    { id: 'nowPlaying', label: 'Musique en cours' },
     { id: 'giftBoard', label: 'Classement des cadeaux' },
     { id: 'guessBoard', label: 'Classement des devineurs' },
     { id: 'chat', label: 'Chat LIVE' },
@@ -272,9 +291,82 @@
   }
 
   // ── Musique de fond (playlist) ────────────────────────────────────────────
+  // Bloc « Musique en cours » : affiche le titre (et l'artiste) de la piste
+  // active, ou un texte d'exemple dans l'éditeur de mise en page.
+  let nowPlayingSig = 'init';
+  function setNowPlayingCover(cover) {
+    if (!musicNowCover) {
+      if (musicNowIco) musicNowIco.hidden = false;
+      return;
+    }
+    const url = String(cover || '').trim();
+    if (/^https?:\/\//i.test(url) && url !== nowCoverFailed) {
+      if (musicNowCover.getAttribute('src') !== url) musicNowCover.src = url;
+      musicNowCover.hidden = false;
+      if (musicNowIco) musicNowIco.hidden = true;
+    } else {
+      musicNowCover.hidden = true;
+      musicNowCover.removeAttribute('src');
+      if (musicNowIco) musicNowIco.hidden = false;
+    }
+  }
+  function renderNowPlaying(now) {
+    if (!musicNow) return;
+    if (EDITOR) {
+      musicNow.hidden = false;
+      musicNow.dataset.nowActive = '1';
+      musicNow.dataset.nowTitle = 'Titre de la musique';
+      musicNow.dataset.nowArtist = 'Artiste';
+      if (musicNowText) musicNowText.textContent = 'Titre de la musique — Artiste';
+      if (musicNowBy) { musicNowBy.hidden = true; musicNowBy.textContent = ''; }
+      setNowPlayingCover('');
+      return;
+    }
+    const active = !!(now && now.active && now.title);
+    const title = active ? String(now.title) : '';
+    const artist = active ? String(now.artist || '') : '';
+    const by = active ? String(now.requestedBy || '') : '';
+    const cover = active ? String(now.cover || '') : '';
+    const sig = active ? [title, artist, by, now.kind || '', now.state || '', cover].join('|') : '';
+    if (sig === nowPlayingSig) return;
+    nowPlayingSig = sig;
+    if (!active) {
+      musicNow.hidden = true;
+      musicNow.dataset.nowActive = '0';
+      musicNow.dataset.nowTitle = '';
+      musicNow.dataset.nowArtist = '';
+      musicNow.dataset.nowKind = '';
+      musicNow.dataset.nowState = '';
+      musicNow.dataset.nowBy = '';
+      musicNow.dataset.nowCover = '';
+      if (musicNowText) musicNowText.textContent = '';
+      if (musicNowBy) { musicNowBy.hidden = true; musicNowBy.textContent = ''; }
+      setNowPlayingCover('');
+      return;
+    }
+    musicNow.hidden = false;
+    musicNow.dataset.nowActive = '1';
+    musicNow.dataset.nowTitle = title;
+    musicNow.dataset.nowArtist = artist;
+    musicNow.dataset.nowKind = now.kind || '';
+    musicNow.dataset.nowState = now.state || '';
+    musicNow.dataset.nowBy = by;
+    musicNow.dataset.nowCover = cover;
+    if (musicNowText) musicNowText.textContent = title + (artist ? ' — ' + artist : '');
+    if (musicNowBy) {
+      if (by) { musicNowBy.hidden = false; musicNowBy.textContent = '· choix de @' + by; }
+      else { musicNowBy.hidden = true; musicNowBy.textContent = ''; }
+    }
+    setNowPlayingCover(cover);
+  }
+  renderNowPlaying(EDITOR ? null : { active: false });
+
   // Désactivée dans l'iframe d'édition du studio pour éviter un double son.
   const musicPlayer = (!EDITOR && !MUTE_AUDIO && window.LiveMusic)
-    ? new window.LiveMusic.Player({ container: $('musicLayer') })
+    ? new window.LiveMusic.Player({
+        container: $('musicLayer'),
+        onNowPlaying: (now) => renderNowPlaying(now),
+      })
     : null;
   // Choix de musique des viewers (cadeau >= seuil) : déduplication par id.
   const handledMusicRequests = new Set();
@@ -857,9 +949,66 @@
     }, dur);
   }
 
+  // ── Grand classement des devineurs (tous les 5 logos) ────────────────────
+  function hideGuessShowcase() {
+    if (!guessShowcase) return;
+    guessShowcase.classList.remove('show');
+    if (showcaseHideTimer) { clearTimeout(showcaseHideTimer); showcaseHideTimer = null; }
+    showcaseHideTimer = setTimeout(() => {
+      showcaseHideTimer = null;
+      if (guessShowcase && !guessShowcase.classList.contains('show')) {
+        guessShowcase.hidden = true;
+        guessShowcase.setAttribute('aria-hidden', 'true');
+      }
+    }, 420);
+  }
+
+  function showGuessShowcase(round) {
+    if (EDITOR || !guessShowcase || !gsList) return;
+    const all = state && Array.isArray(state.guessBoard) ? state.guessBoard : [];
+    const rows = all.slice(0, 10);
+    if (gsSub) {
+      const r = Number(round) || (state && state.round) || 0;
+      gsSub.textContent = r > 0 ? 'Palmarès après ' + r + ' logos !' : 'Tous les 5 logos !';
+    }
+    if (!rows.length) {
+      gsList.innerHTML = '<div class="gs-empty">Aucun devineur pour le moment…<br>Sois le premier à trouver le prochain logo ! 🎯</div>';
+    } else {
+      gsList.innerHTML = rows.map((g, i) => {
+        const rank = i + 1;
+        const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : String(rank);
+        return `<div class="gs-row r${rank}" style="--d:${(0.08 + i * 0.06).toFixed(2)}s">
+          <div class="gs-rank">${medal}</div>
+          ${avatarHtml(g, '')}
+          <div class="gs-name">${esc(g.nickname || g.uniqueId)}</div>
+          <div class="gs-pts">${nf.format(g.points || 0)}<small>pts</small></div>
+        </div>`;
+      }).join('');
+    }
+    if (showcaseTimer) { clearTimeout(showcaseTimer); showcaseTimer = null; }
+    if (showcaseHideTimer) { clearTimeout(showcaseHideTimer); showcaseHideTimer = null; }
+    guessShowcase.hidden = false;
+    guessShowcase.setAttribute('aria-hidden', 'false');
+    guessShowcase.classList.remove('show');
+    void guessShowcase.offsetWidth;
+    guessShowcase.classList.add('show');
+    if (typeof burstConfetti === 'function') {
+      try { burstConfetti(90, { x: 540, y: 700, spread: 460 }); } catch { /* ignore */ }
+    }
+    showcaseTimer = setTimeout(() => {
+      showcaseTimer = null;
+      hideGuessShowcase();
+    }, 5200);
+  }
+
   function handleEvent(evt) {
     if (!evt || !evt.type) return;
-    if (evt.type === 'gift') {
+    if (evt.type === 'newRound') {
+      const round = Number(evt.round) || 0;
+      if (round > 0 && round % 5 === 0) {
+        setTimeout(() => showGuessShowcase(round), 450);
+      }
+    } else if (evt.type === 'gift') {
       giftQueue.push(evt);
       processGiftQueue();
     } else if (evt.type === 'musicPlay') {
@@ -874,7 +1023,12 @@
     } else if (evt.type === 'musicRequestError') {
       const user = evt.user || {};
       const who = user.nickname || user.uniqueId || 'viewer';
-      showMusicNotice('❌ <b>@' + esc(who) + '</b> : ' + esc(evt.error || 'Musique introuvable.'), 'error', 8000);
+      showMusicNotice(
+        '❌ <b>@' + esc(who) + '</b> : ' + esc(evt.error || 'Musique introuvable.')
+          + '<br><small>🎵 La musique en cours continue' + (evt.refunded ? ' • crédit conservé' : '') + '.</small>',
+        'error',
+        8000
+      );
     }
   }
 

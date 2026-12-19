@@ -521,6 +521,7 @@
     { id: 'logo', label: 'Carte du logo', ico: '🖼️' },
     { id: 'winner', label: 'Bandeau premier trouveur', ico: '🥇' },
     { id: 'progress', label: 'Barre de progression', ico: '📊' },
+    { id: 'nowPlaying', label: 'Musique en cours', ico: '🎵' },
     { id: 'giftBoard', label: 'Classement cadeaux', ico: '💎' },
     { id: 'guessBoard', label: 'Classement devineurs', ico: '⭐' },
     { id: 'chat', label: 'Chat LIVE', ico: '💬' },

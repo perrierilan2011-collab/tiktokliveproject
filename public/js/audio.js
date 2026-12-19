@@ -31,6 +31,13 @@
   }
 
   function getState() {
+    // Si l'hôte (TikTok LIVE Studio, OBS, Chrome avec autoplay autorisé) a
+    // laissé le contexte démarrer sans geste, on synchronise l'état sans
+    // attendre un évènement onstatechange.
+    if (ctx && ctx.state === 'running' && !unlocked) {
+      unlocked = true;
+      flushPending();
+    }
     return {
       unlocked: !!unlocked && !!ctx && ctx.state === 'running',
       ctxState: ctx ? ctx.state : 'none',
@@ -122,10 +129,12 @@
   window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
   window.addEventListener('keydown', unlock, { capture: true });
   window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+  function autoUnlockAttempt() {
+    try { unlock(); } catch { /* ignore */ }
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && ctx && ctx.state === 'suspended') {
-      try { ctx.resume().catch(() => {}); } catch { /* ignore */ }
-    }
+    if (!document.hidden) autoUnlockAttempt();
   });
 
   function setMix(next) {
@@ -484,4 +493,16 @@
   const builtinState = { active: false, stop: null, volume: 0 };
 
   window.LiveAudio = LiveAudio;
+
+  // Tentative de démarrage automatique dès le chargement : dans une source
+  // « Lien » de TikTok LIVE Studio / OBS (autoplay autorisé), le contexte
+  // AudioContext passe en `running` sans aucun clic et la pilule « Activer le
+  // son » reste masquée. Dans un navigateur strict, la tentative échoue
+  // proprement (contexte suspendu) et la pilule s'affiche pour un clic.
+  autoUnlockAttempt();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', autoUnlockAttempt, { once: true });
+  }
+  window.addEventListener('load', autoUnlockAttempt, { once: true });
+  window.addEventListener('pageshow', autoUnlockAttempt);
 })();

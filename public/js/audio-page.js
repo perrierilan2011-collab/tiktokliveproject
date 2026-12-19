@@ -9,7 +9,16 @@
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   const musicPlayer = window.LiveMusic
-    ? new window.LiveMusic.Player({ container: $('musicLayer') })
+    ? new window.LiveMusic.Player({
+        container: $('musicLayer'),
+        onNowPlaying: (now) => {
+          const trEl = $('audioTrack');
+          if (!trEl) return;
+          trEl.textContent = now && now.active && now.title
+            ? now.title + (now.artist ? ' — ' + now.artist : '')
+            : '—';
+        },
+      })
     : null;
 
   let state = null;
@@ -192,8 +201,10 @@
           stEl.className = status.state === 'playing' ? 'ok' : status.state === 'error' ? 'err' : '';
         }
         if (trEl) {
-          const src = musicPlayer._sourceLabel && musicPlayer._sourceLabel();
-          trEl.textContent = src || '—';
+          const now = musicPlayer.getNowPlaying ? musicPlayer.getNowPlaying() : null;
+          trEl.textContent = now && now.active && now.title
+            ? now.title + (now.artist ? ' — ' + now.artist : '')
+            : (musicPlayer._sourceLabel && musicPlayer._sourceLabel()) || '—';
         }
       };
     }

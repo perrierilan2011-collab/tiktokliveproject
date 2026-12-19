@@ -67,7 +67,7 @@
           <div class="lb-ico">📺</div>
           <div class="lb-txt">
             <strong>Lien à coller dans TikTok LIVE Studio</strong>
-            <span>Ajouter une source → <b>Lien</b> → coche <b>Résolution personnalisée</b> et mets <b>1080 × 1920</b> (jamais 800 × 600 : l'image serait floue), son activé, puis clic droit → <b>Plein écran</b> → <b>Ajuster à l'écran</b> (ne pas étirer). <span class="lb-note">(OBS : Source navigateur 1080 × 1920.)</span></span>
+            <span>Ajouter une source → <b>Lien</b> → active <b>Turn on sound</b> (le son de la page part directement dans le live, sans ouvrir Chrome ; coupe le monitoring dans le mixeur pour ne pas l'entendre sur le PC), coche <b>Résolution personnalisée</b> + <b>1080 × 1920</b> (jamais 800 × 600 : l'image serait floue) et <b>Always keep active</b>, puis clic droit → <b>Plein écran</b> → <b>Ajuster à l'écran</b> (ne pas étirer). <span class="lb-note">(OBS : Source navigateur 1080 × 1920 + « Contrôler l'audio via OBS » sans monitoring.)</span></span>
           </div>
           <div class="lb-url">
             <input id="overlayUrlInput" readonly />
@@ -255,10 +255,10 @@
             <button class="btn secondary" id="btnAudioMelody" type="button">🎵 Mélodie de test</button>
           </div>
           <div class="audio-note">
-            <b>💡 Pour garder le son dans le live sans l'entendre sur ton PC :</b>
-            le son est produit par la page <b>overlay</b> (ou la <a href="/audio" target="_blank" rel="noopener">page audio seule</a>). Dans OBS, active <b>« Contrôler l'audio via OBS »</b> sur la source navigateur puis coupe le monitoring. Si tu coupes le son système de Windows, TikTok LIVE Studio peut aussi le couper : capture plutôt la source navigateur / l'audio de l'application, ou utilise la page audio seule comme seconde source.
-            <br /><b>🎧 Astuce double source :</b> si tu captures le son via la page audio seule, ajoute <code>?mute=1</code> à l'URL de ton overlay (ex. <code>/overlay?mute=1</code>) pour éviter que le son soit joué deux fois.
-            <br /><b>🔓 Si le son ne démarre pas :</b> clique sur <b>« Activer le son »</b> ici ou sur le bouton équivalent dans l'overlay (les navigateurs bloquent la lecture automatique sans clic). Dans OBS, un clic droit sur la source → <b>Interact</b> permet de cliquer sur ce bouton directement dans l'overlay.
+            <b>💡 Pour garder le son dans le live sans ouvrir Chrome ni l'entendre sur ton PC :</b>
+            dans TikTok LIVE Studio, ajoute l'overlay en source <b>Lien</b> et active <b>Turn on sound</b> : le son de la page (alertes, voix, musique) part directement dans le live. L'overlay tente de démarrer le son automatiquement (LIVE Studio autorise l'autoplay) ; si la pilule <b>« Activer le son »</b> apparaît quand même, clique une fois dessus dans l'aperçu de la source (OBS : clic droit → <b>Interact</b>). Pour ne pas l'entendre sur le PC, désactive le <b>monitoring audio</b> de la source dans le mixeur de LIVE Studio (dans OBS : <b>« Contrôler l'audio via OBS »</b> sans monitoring). La page ne peut pas couper elle-même un retour audio activé par l'application hôte.
+            <br /><b>🎧 Astuce double source :</b> si tu captures le son via la <a href="/audio" target="_blank" rel="noopener">page audio seule</a>, ajoute <code>?mute=1</code> à l'URL de ton overlay (ex. <code>/overlay?mute=1</code>) pour éviter que le son soit joué deux fois.
+            <br /><b>🔓 Si le son ne démarre pas :</b> clique sur <b>« Activer le son »</b> ici ou sur la pilule équivalente dans l'overlay (les navigateurs stricts bloquent la lecture automatique sans clic).
           </div>
         </section>
 
@@ -347,7 +347,7 @@
             <button class="btn tiny accent" id="btnMusicBuiltin" type="button">✨ Utiliser la musique intégrée</button>
           </div>
           <div class="hint mb">
-            Colle une playlist <b>YouTube / YouTube Music</b>, une playlist ou un titre <b>Deezer</b> (titres complets via YouTube), ou des <b>liens audio directs</b> (.mp3…). Sans lien, la <b>musique intégrée</b> fonctionne hors ligne. Si un lien échoue, la musique intégrée prend le relais automatiquement.
+            Colle une playlist <b>YouTube / YouTube Music</b>, une playlist ou un titre <b>Deezer</b> (titres complets via YouTube), ou des <b>liens audio directs</b> (.mp3…). Sans lien, la <b>musique intégrée</b> fonctionne hors ligne. Si un lien échoue, la musique intégrée prend le relais automatiquement. Le <b>nom de la musique en cours</b> (avec la pochette Deezer / miniature YouTube) s'affiche automatiquement sur l'overlay (bloc « Musique en cours », déplaçable dans l'onglet Habillage). Si le titre demandé par un viewer est introuvable, la musique en cours continue et son crédit lui est rendu.
           </div>
           <div class="field">
             <label for="musicUrl">Lien de la playlist</label>

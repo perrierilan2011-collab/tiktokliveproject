@@ -319,12 +319,17 @@ async function handleMusicRequest(evt) {
     game.emit('change');
   } catch (err) {
     const msg = (err && err.message) || 'Aucune musique trouvée.';
-    game.pushSystem(`❌ @${nickname} : ${msg}`);
+    // Titre introuvable : la musique en cours continue et le viewer récupère
+    // son crédit pour pouvoir réessayer avec un autre nom.
+    const credits = game.refundMusicPick(evt && evt.key, user);
+    game.pushSystem(`❌ @${nickname} : ${msg} La musique en cours continue${credits > 0 ? ' — crédit conservé, réessaie dans ton prochain message' : ''}.`);
     game.emit('event', {
       type: 'musicRequestError',
       user: { uniqueId: user.uniqueId || '', nickname, avatar: user.avatar || '' },
       query,
       error: msg,
+      keptMusic: true,
+      refunded: credits > 0,
     });
     game.emit('change');
   }
@@ -637,6 +642,16 @@ app.get('/api/music/search', asyncRoute(async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     res.status(400).json({ error: (err && err.message) || 'Recherche musique impossible.' });
+  }
+}));
+
+// Titre / auteur d'une vidéo YouTube (affichage « musique en cours » sur l'overlay).
+app.get('/api/youtube/oembed', asyncRoute(async (req, res) => {
+  try {
+    const result = await youtube.fetchVideoMeta(String(req.query.v || ''));
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: (err && err.message) || 'Informations vidéo indisponibles.' });
   }
 }));
 

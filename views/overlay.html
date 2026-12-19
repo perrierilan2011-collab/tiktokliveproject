@@ -123,6 +123,27 @@
       </div>
     </section>
 
+    <!-- Musique en cours (titre affiché sur l'overlay) -->
+    <div class="now-playing" id="musicNow" data-block="nowPlaying" hidden>
+      <img class="now-playing-cover" id="musicNowCover" alt="" referrerpolicy="no-referrer" hidden />
+      <span class="now-playing-ico" id="musicNowIco">🎵</span>
+      <span class="now-playing-tag">EN COURS</span>
+      <span class="now-playing-sep">·</span>
+      <span class="now-playing-text" id="musicNowText"></span>
+      <span class="now-playing-by" id="musicNowBy" hidden></span>
+    </div>
+
+    <!-- Grand classement des devineurs (animation tous les 5 logos) -->
+    <div class="guess-showcase" id="guessShowcase" hidden aria-hidden="true">
+      <div class="gs-card">
+        <div class="gs-kicker">⭐ TOP DEVINEURS</div>
+        <div class="gs-title">Classement des devineurs</div>
+        <div class="gs-sub" id="gsSub">Tous les 5 logos !</div>
+        <div class="gs-list" id="gsList"></div>
+        <div class="gs-foot">Continue à deviner pour grimper dans le classement ! 🚀</div>
+      </div>
+    </div>
+
     <!-- Alertes cadeaux -->
     <div class="gift-alert-layer" id="giftAlerts"></div>
     <div class="screen-flash" id="screenFlash"></div>
