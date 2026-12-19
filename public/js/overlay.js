@@ -406,20 +406,64 @@
   let awaitingState = false;
 
   // ── Mise à l'échelle 1080x1920 ────────────────────────────────────────────
+  // La mise à l'échelle utilise CSS zoom (re-layout et rastérisation du texte à
+  // la taille réelle) au lieu d'un transform: scale() qui compositait l'image
+  // puis la rééchantillonnait (source LIVE Studio floue). À 1080×1920, zoom = 1
+  // et aucun transform n'est appliqué : rendu 1:1 parfaitement net.
+  const SUPPORTS_ZOOM = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '0.5');
+  let qualityHint = null;
+  let qualityHintTxt = null;
+
+  function updateQualityHint(vw, vh) {
+    if (EDITOR) return;
+    // Alerte discrète si la source est plus petite que 1080×1920 (ex. le
+    // 800×600 par défaut de TikTok LIVE Studio) : l'image serait agrandie donc floue.
+    const small = (vw < 1060 || vh < 1880) && vw <= 1280;
+    if (!small) {
+      if (qualityHint) qualityHint.hidden = true;
+      return;
+    }
+    if (!qualityHint) {
+      qualityHint = document.createElement('div');
+      qualityHint.id = 'qualityHint';
+      qualityHint.className = 'quality-hint';
+      qualityHintTxt = document.createElement('span');
+      qualityHint.appendChild(qualityHintTxt);
+      // Hors de la scène (non zoomée) pour rester lisible même si la source est minuscule.
+      document.body.appendChild(qualityHint);
+      qualityHint.hidden = true;
+    }
+    const msg = `⚠️ Source ${vw}×${vh} : règle la source « Lien » sur 1080×1920 pour un rendu net`;
+    if (qualityHintTxt.textContent !== msg) qualityHintTxt.textContent = msg;
+    qualityHint.hidden = false;
+  }
+
   function fitStage() {
-    stageScale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920) || 1;
-    // À l'échelle 1 (source 1080 × 1920 de TikTok LIVE Studio), on centre par
-    // left/top sans transform : aucun rééchantillonnage ni flou de composition.
-    if (Math.abs(stageScale - 1) < 0.0005) {
-      stageScale = 1;
+    const vw = window.innerWidth || 1080;
+    const vh = window.innerHeight || 1920;
+    stageScale = Math.min(vw / 1080, vh / 1920) || 1;
+    if (Math.abs(stageScale - 1) < 0.0005) stageScale = 1;
+    if (SUPPORTS_ZOOM) {
       stage.style.transform = 'none';
-      stage.style.left = Math.round((window.innerWidth - 1080) / 2) + 'px';
-      stage.style.top = Math.round((window.innerHeight - 1920) / 2) + 'px';
+      stage.style.zoom = String(stageScale);
+      // CSS zoom met aussi left/top à l'échelle : on divise par l'échelle pour
+      // obtenir un décalage visuel entier (pas de demi-pixel flou).
+      const left = Math.round((vw - 1080 * stageScale) / 2);
+      const top = Math.round((vh - 1920 * stageScale) / 2);
+      stage.style.left = (left / stageScale) + 'px';
+      stage.style.top = (top / stageScale) + 'px';
+    } else if (stageScale === 1) {
+      stage.style.zoom = '';
+      stage.style.transform = 'none';
+      stage.style.left = Math.round((vw - 1080) / 2) + 'px';
+      stage.style.top = Math.round((vh - 1920) / 2) + 'px';
     } else {
+      stage.style.zoom = '';
       stage.style.left = '50%';
       stage.style.top = '50%';
       stage.style.transform = `translate(-50%, -50%) scale(${stageScale})`;
     }
+    updateQualityHint(vw, vh);
   }
   window.addEventListener('resize', fitStage);
   fitStage();
@@ -639,9 +683,6 @@
     if (progressPct.textContent !== pctText) progressPct.textContent = pctText;
     const label = state.phase === 'revealed' ? 'TERMINÉ' : 'RÉVÉLATION';
     if (progressLabel.textContent !== label) progressLabel.textContent = label;
-    const scan = b > 1 ? '0.9' : '0.25';
-    const scanEl = $('scanlines');
-    if (scanEl.style.opacity !== scan) scanEl.style.opacity = scan;
     if (force || b !== liveBlock) {
       liveBlock = b;
       if (imgReady && state.current) renderer.draw(b);
