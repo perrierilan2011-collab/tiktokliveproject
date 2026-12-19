@@ -129,8 +129,9 @@
   let customSig = '';
   let soundSig = '';
   let liveBlock = 1;
-  let lastMusicSettings = { url: '', volume: 0.4, enabled: true, requestDiamonds: 50, skipSeq: 0, fallbackBuiltin: true };
+  let lastMusicSettings = { url: '', volume: 0.4, enabled: true, requestDiamonds: 50, skipSeq: 0, playSeq: 0, fallbackBuiltin: true };
   let musicUrlDirty = false;
+  let musicSavePending = null;
   let lastSettings = {};
   let musicPickSig = '';
   let musicPreviewOn = false;
@@ -382,6 +383,7 @@
       enabled: raw.enabled == null ? true : !!raw.enabled,
       requestDiamonds: Number.isFinite(Number(raw.requestDiamonds)) ? Math.max(0, Math.round(Number(raw.requestDiamonds))) : 50,
       skipSeq: Number.isFinite(Number(raw.skipSeq)) ? Math.max(0, Math.round(Number(raw.skipSeq))) : 0,
+      playSeq: Number.isFinite(Number(raw.playSeq)) ? Math.max(0, Math.round(Number(raw.playSeq))) : 0,
       fallbackBuiltin: raw.fallbackBuiltin == null ? true : !!raw.fallbackBuiltin,
     };
     lastMusicSettings = m;
@@ -470,13 +472,13 @@
     });
   }
 
-  async function saveMusicUrl(showToast) {
+  async function saveMusicUrlNow(showToast) {
     const ta = $('musicUrl');
-    if (!ta) return;
+    if (!ta) return false;
     const url = ta.value.trim();
     if (window.LiveMusic && url) {
       const info = window.LiveMusic.describe(url);
-      if (info.kind === 'none') { toast(info.message, 'err'); return; }
+      if (info.kind === 'none') { toast(info.message, 'err'); return false; }
       // Pour Deezer, on vérifie tout de suite auprès du serveur que la playlist
       // / le titre existe et contient des extraits lisibles (message clair).
       if (info.kind === 'deezer') {
@@ -494,7 +496,7 @@
           $('musicStatus').textContent = msg;
           $('musicStatus').classList.add('error');
           unmarkBusySoon(ta, 400);
-          return;
+          return false;
         }
       }
     }
@@ -507,11 +509,24 @@
       if (showToast) toast(url ? 'Playlist enregistrée ! Elle est lue dans l\'overlay.' : 'Musique de fond retirée.', 'ok');
       if (musicPreviewOn && url !== previous) startMusicPreview();
       else renderMusicSummary();
+      return true;
     } catch (e) {
       toast(e.message, 'err');
+      return false;
     } finally {
       unmarkBusySoon(ta, 500);
     }
+  }
+
+  // Déduplique / sérialise les enregistrements concurrents (perte de focus + clic sur un bouton).
+  function saveMusicUrl(showToast) {
+    const prev = musicSavePending;
+    const task = prev
+      ? prev.catch(() => {}).then(() => saveMusicUrlNow(showToast))
+      : saveMusicUrlNow(showToast);
+    musicSavePending = task;
+    task.finally(() => { if (musicSavePending === task) musicSavePending = null; }).catch(() => {});
+    return task;
   }
 
   // ── Éditeur visuel de mise en page (iframe /overlay?editor=1) ─────────────
@@ -1440,6 +1455,58 @@
       toast(err.message, 'err');
     }
   });
+  const btnMusicPlay = $('btnMusicPlay');
+  if (btnMusicPlay) {
+    btnMusicPlay.addEventListener('click', async () => {
+      if (musicSavePending) { try { await musicSavePending; } catch { /* ignore */ } }
+      const ta = $('musicUrl');
+      const typed = ta ? ta.value.trim() : '';
+      if (typed && typed !== String(lastMusicSettings.url || '').trim()) {
+        const saved = await saveMusicUrl(false);
+        if (!saved) return;
+      }
+      btnMusicPlay.disabled = true;
+      markBusy(btnMusicPlay);
+      try {
+        const res = await API.post('/api/music/play');
+        const music = res && res.music ? res.music : null;
+        if (music) lastMusicSettings = { ...lastMusicSettings, ...music };
+        const builtin = music && music.url === 'builtin' && !typed;
+        toast(builtin ? 'Musique intégrée lancée dans l\'overlay ! 🎵' : 'Musique lancée dans l\'overlay ! 🎵', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        btnMusicPlay.disabled = false;
+        unmarkBusySoon(btnMusicPlay, 500);
+      }
+    });
+  }
+  const btnMusicReset = $('btnMusicReset');
+  if (btnMusicReset) {
+    btnMusicReset.addEventListener('click', async () => {
+      if (!confirm('Réinitialiser la musique de fond (lien, volume et réglages) ? La musique s\'arrête dans l\'overlay.')) return;
+      btnMusicReset.disabled = true;
+      markBusy(btnMusicReset);
+      try {
+        // Attendre un éventuel enregistrement du lien en cours pour que le
+        // reset soit bien la dernière opération côté serveur.
+        if (musicSavePending) { try { await musicSavePending; } catch { /* ignore */ } }
+        const res = await API.post('/api/music/reset');
+        if (musicPreviewOn) stopMusicPreview();
+        const ta = $('musicUrl');
+        if (ta) ta.value = '';
+        musicUrlDirty = false;
+        const music = res && res.music ? res.music : null;
+        if (music) syncMusicUI({ ...(lastSettings || {}), music });
+        toast('Musique réinitialisée.', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        btnMusicReset.disabled = false;
+        unmarkBusySoon(btnMusicReset, 500);
+      }
+    });
+  }
   const musicReqDiamonds = $('musicRequestDiamonds');
   if (musicReqDiamonds) {
     musicReqDiamonds.addEventListener('input', () => {
@@ -1609,4 +1676,30 @@
       toast('Logo supprimé.', 'ok');
     } catch (err) { toast(err.message, 'err'); }
   });
+
+  const btnLogoReset = $('btnLogoReset');
+  if (btnLogoReset) {
+    btnLogoReset.addEventListener('click', async () => {
+      const list = state && Array.isArray(state.customLogos) ? state.customLogos : [];
+      const count = list.length;
+      const label = count
+        ? `Supprimer les ${count} logo${count > 1 ? 's' : ''} personnalisé${count > 1 ? 's' : ''} de la liste ?`
+        : 'Réinitialiser la liste des logos personnalisés ?';
+      if (!confirm(label + (count ? '\nCette action est irréversible.' : ''))) return;
+      btnLogoReset.disabled = true;
+      markBusy(btnLogoReset);
+      try {
+        const res = await API.post('/api/logos/reset');
+        const removed = res && Number.isFinite(Number(res.removed)) ? Number(res.removed) : count;
+        customSig = ''; // force le rafraîchissement de la liste dès le prochain état
+        renderCustomLogos({ customLogos: [] });
+        toast(removed ? `Liste des logos réinitialisée (${removed} supprimé${removed > 1 ? 's' : ''}).` : 'Liste des logos déjà vide.', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        btnLogoReset.disabled = false;
+        unmarkBusySoon(btnLogoReset, 500);
+      }
+    });
+  }
 })();

@@ -262,6 +262,7 @@
       this._builtinActive = false;
       this._parsed = { kind: 'none', youtubes: [], deezers: [], audios: [], builtins: [], invalid: [], unsupported: [] };
       this._skipSeq = null;
+      this._playSeq = null;
       // YouTube : playlist / vidéo
       this.yt = null;
       this.ytReady = false;
@@ -515,6 +516,7 @@
       if (volChanged || masterChanged) this._applyVolume();
 
       const prevRaw = this.rawUrl;
+      const prevWant = this.wantPlay;
       const parsed = parseSources(raw);
       const want = enabled && parsed.kind !== 'none';
       if (raw !== this.rawUrl) {
@@ -538,7 +540,86 @@
           this._skipSeq = seq;
         }
       }
+      // « Lancer la musique » depuis le studio : relance / reprend la lecture
+      // (le compteur évite de dépendre d'un simple changement d'activation).
+      if (s.playSeq != null && Number.isFinite(Number(s.playSeq))) {
+        const pseq = Math.max(0, Math.round(Number(s.playSeq)));
+        if (this._playSeq === null) {
+          this._playSeq = pseq;
+        } else if (pseq > this._playSeq) {
+          this._playSeq = pseq;
+          // Si la lecture vient déjà d'être (re)lancée par un changement de
+          // lien ou de réactivation, inutile de la relancer une seconde fois.
+          const resumedByToggle = raw === prevRaw && want && !prevWant;
+          if (raw === prevRaw && !resumedByToggle) this._ensurePlaying();
+        } else if (pseq < this._playSeq) {
+          this._playSeq = pseq;
+        }
+      }
       this._updateDataset();
+    }
+
+    /** Relance la lecture (ou la reprend) si elle est en pause, bloquée ou en erreur. */
+    _ensurePlaying() {
+      if (!this.enabled) return;
+      this.wantPlay = true;
+      // Un titre choisi par un viewer est prioritaire : « Lancer la musique »
+      // l'interrompt (le serveur a remis activeMusicRequest à zéro) et relance
+      // la playlist configurée.
+      if (this._request) {
+        this._destroyRequest();
+        this._resumeUnderlying();
+        this._updateDataset();
+        return;
+      }
+      if (this.kind === 'builtin') {
+        // Redémarre la boucle intégrée : relance ou donne un retour audible.
+        this._startBuiltin();
+        this._updateDataset();
+        return;
+      }
+      if (this.kind === 'youtube') {
+        const src = this._parsed.youtubes && this._parsed.youtubes[0];
+        if (this.yt && this.ytReady) {
+          try {
+            this.yt.playVideo();
+            this._setStatus('loading', 'Démarrage de la lecture YouTube…');
+          } catch { /* ignore */ }
+        } else if (src) {
+          if (this._ytStarted) this._destroyYouTube();
+          this._startYouTube(src);
+        }
+        this._updateDataset();
+        return;
+      }
+      if (this.kind === 'audio') {
+        const a = this.audio;
+        if (!a) return;
+        if (!a.getAttribute('src') || a._dtlFailed || this._audioFailCount > 0) {
+          this._audioFailCount = 0;
+          this._audioTriedProxy = false;
+          this._loadAudioTrack(false);
+        } else {
+          this._playAudio();
+        }
+        this._updateDataset();
+        return;
+      }
+      if (this.kind === 'deezer') {
+        if (this.status.state === 'error' || this._deezerFailCount > 0) {
+          this._deezerFailCount = 0;
+          this._destroyDeezerAudio();
+          if (!this.deezerTracks.length) {
+            const src = this._parsed.deezers && this._parsed.deezers[0];
+            if (src) this._startDeezer(src);
+          } else {
+            this._playDeezerTrack();
+          }
+        } else {
+          this._resumeUnderlying();
+        }
+        this._updateDataset();
+      }
     }
 
     _applyVolume() {

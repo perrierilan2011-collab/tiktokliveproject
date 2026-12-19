@@ -16,6 +16,13 @@
   </script>
 </head>
 <body class="studio-body">
+  <div class="studio-bg" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+    <span class="grid-veil"></span>
+  </div>
+
   <!-- Barre supérieure -->
   <header class="topbar">
     <a class="brand" href="/">
@@ -38,6 +45,7 @@
   <div class="app-shell">
     <!-- Navigation latérale -->
     <aside class="sidebar">
+      <div class="nav-label">Pilotage</div>
       <nav class="tabs" id="studioTabs" role="tablist" aria-label="Sections du studio">
         <button class="tab active" data-tab="live" type="button" role="tab" aria-selected="true"><span class="tab-ico">▶</span><span>Direct</span></button>
         <button class="tab" data-tab="settings" type="button" role="tab" aria-selected="false"><span class="tab-ico">⚙</span><span>Réglages</span></button>
@@ -46,8 +54,8 @@
         <button class="tab" data-tab="tools" type="button" role="tab" aria-selected="false"><span class="tab-ico">🧰</span><span>Outils</span></button>
       </nav>
       <div class="sidebar-foot">
-        <a href="/audio" target="_blank" rel="noopener" class="side-link">🎧 Page audio seule</a>
-        <a href="/" class="side-link">← Retour à l'accueil</a>
+        <a href="/audio" target="_blank" rel="noopener" class="side-link"><span>🎧</span> Page audio seule</a>
+        <a href="/" class="side-link"><span>←</span> Retour à l'accueil</a>
       </div>
     </aside>
 
@@ -57,6 +65,7 @@
       <section class="tab-panel active" data-panel="live">
         <div class="page-head">
           <div>
+            <div class="eyebrow">Vue d'ensemble</div>
             <h1>Direct</h1>
             <p>Pilote le jeu, surveille le chat et lance ton live en un clin d'œil.</p>
           </div>
@@ -71,7 +80,7 @@
           </div>
           <div class="lb-url">
             <input id="overlayUrlInput" readonly />
-            <button class="btn tiny accent" id="copyOverlayBtn2" type="button">Copier</button>
+            <button class="btn accent" id="copyOverlayBtn2" type="button">Copier</button>
           </div>
         </div>
 
@@ -79,7 +88,7 @@
           <!-- Jeu en direct -->
           <section class="card live-card">
             <div class="card-head">
-              <h2>🎮 Jeu en direct</h2>
+              <h2><span class="h2-ico">🎮</span> Jeu en direct</h2>
               <span class="tag soft" id="phasePill">En attente</span>
             </div>
             <div class="live-body">
@@ -118,7 +127,7 @@
           <!-- Connexion TikTok -->
           <section class="card">
             <div class="card-head">
-              <h2>🔌 Connexion TikTok LIVE</h2>
+              <h2><span class="h2-ico">🔌</span> Connexion TikTok LIVE</h2>
               <span class="conn-state" id="tkState">Déconnecté</span>
             </div>
             <form id="connectForm" class="form" autocomplete="off">
@@ -164,12 +173,13 @@
       <section class="tab-panel" data-panel="settings">
         <div class="page-head">
           <div>
+            <div class="eyebrow">Configuration</div>
             <h1>Réglages du jeu</h1>
             <p>Règle le rythme et la difficulté de tes manches.</p>
           </div>
         </div>
         <section class="card">
-          <div class="card-head"><h2>⚙️ Manches &amp; affichage</h2></div>
+          <div class="card-head"><h2><span class="h2-ico">⚙️</span> Manches &amp; affichage</h2></div>
           <div class="settings-grid">
             <div class="field">
               <div class="field-head"><label for="setRoundDuration">Durée de révélation</label><span class="val" data-val-for="roundDuration">75 s</span></div>
@@ -198,6 +208,7 @@
               <div class="hint" id="blurHint">Grille de départ : ~8×8 blocs. Plus le % est élevé, plus le logo est pixelisé (100 % = grille 4×4 extrême).</div>
             </div>
           </div>
+          <div class="panel-divider"></div>
           <div class="toggles">
             <label class="switch"><input type="checkbox" id="setAutoNext" data-setting="autoNext" /><span class="slider"></span><span class="sw-txt">Enchaîner automatiquement les logos</span></label>
             <label class="switch"><input type="checkbox" id="setShowChat" data-setting="showChat" /><span class="slider"></span><span class="sw-txt">Afficher le chat sur l'overlay</span></label>
@@ -218,6 +229,7 @@
       <section class="tab-panel" data-panel="audio">
         <div class="page-head">
           <div>
+            <div class="eyebrow">Son du live</div>
             <h1>Audio</h1>
             <p>Tout le son du live au même endroit : alertes, voix, musique et volumes.</p>
           </div>
@@ -264,7 +276,7 @@
 
         <!-- Sons & alertes -->
         <section class="card">
-          <div class="card-head"><h2>🔔 Sons des cadeaux &amp; révélation</h2></div>
+          <div class="card-head"><h2><span class="h2-ico">🔔</span> Sons des cadeaux &amp; révélation</h2></div>
           <div class="hint mb">Chaque palier de cadeau déclenche une alerte + un son. Par défaut, les sons sont synthétisés (aucun fichier requis). Colle un lien <b>MyInstant</b> (page ou .mp3) ou importe ton propre fichier audio.</div>
           <div class="sound-rows">
             <div class="sound-row" data-target="tier0" data-kind="gift" data-tier="0">
@@ -341,9 +353,9 @@
         </section>
 
         <!-- Musique de fond -->
-        <section class="card" id="musicCard">
+        <section class="card music-card" id="musicCard">
           <div class="card-head">
-            <h2>🎵 Musique de fond</h2>
+            <h2><span class="h2-ico">🎵</span> Musique de fond</h2>
             <button class="btn tiny accent" id="btnMusicBuiltin" type="button">✨ Utiliser la musique intégrée</button>
           </div>
           <div class="hint mb">
@@ -370,9 +382,11 @@
             </div>
           </div>
           <div class="btn-row music-actions">
-            <button class="btn secondary" id="btnMusicTest" type="button">▶ Écouter un aperçu</button>
+            <button class="btn primary play-btn" id="btnMusicPlay" type="button">▶ Lancer la musique</button>
+            <button class="btn danger" id="btnMusicReset" type="button">↺ Reset la musique</button>
+            <button class="btn secondary" id="btnMusicTest" type="button">🎧 Écouter un aperçu</button>
             <button class="btn secondary" id="btnMusicNext" type="button">⏭ Musique suivante</button>
-            <button class="btn accent tiny" id="btnMusicSave" type="button">Enregistrer le lien</button>
+            <button class="btn accent" id="btnMusicSave" type="button">💾 Enregistrer le lien</button>
           </div>
           <div class="sound-status" id="musicStatus">Aucune playlist configurée.</div>
           <div class="sound-status" id="musicPickStatus" hidden></div>
@@ -385,6 +399,7 @@
         <section class="card layout-card" id="layoutCard">
           <div class="page-head compact">
             <div>
+              <div class="eyebrow">Overlay</div>
               <h1>Habillage du live</h1>
               <p>Glisse les blocs dans l'aperçu pour les déplacer, clique pour les masquer ou changer leur taille.</p>
             </div>
@@ -426,6 +441,7 @@
       <section class="tab-panel" data-panel="tools">
         <div class="page-head">
           <div>
+            <div class="eyebrow">Atelier</div>
             <h1>Outils</h1>
             <p>Teste, personnalise et gère ton contenu sans être en live.</p>
           </div>
@@ -433,7 +449,7 @@
 
         <!-- Simulateur -->
         <section class="card">
-          <div class="card-head"><h2>🧪 Simulateur</h2></div>
+          <div class="card-head"><h2><span class="h2-ico">🧪</span> Simulateur</h2></div>
           <div class="hint mb">Envoie de faux cadeaux et de faux messages pour vérifier l'overlay, les sons et les classements. Pour tester le choix de la musique : envoie un cadeau d'au moins le nombre de pièces configuré, puis un message avec un nom de musique (ex. : Daft Punk Get Lucky).</div>
           <div class="sim-grid">
             <div class="sim-block">
@@ -467,7 +483,7 @@
         <!-- Classements -->
         <section class="card">
           <div class="card-head">
-            <h2>🏆 Classements</h2>
+            <h2><span class="h2-ico">🏆</span> Classements</h2>
             <button class="btn tiny ghost" id="btnResetAll" type="button">Tout réinitialiser</button>
           </div>
           <div class="boards">
@@ -489,10 +505,13 @@
         </section>
 
         <!-- Logos personnalisés -->
-        <section class="card">
+        <section class="card logos-card">
           <div class="card-head">
-            <h2>🖼️ Logos personnalisés</h2>
-            <span class="tag soft" id="logoStatsText">…</span>
+            <h2><span class="h2-ico">🖼️</span> Logos personnalisés</h2>
+            <div class="card-head-actions">
+              <span class="tag soft" id="logoStatsText">…</span>
+              <button class="btn tiny danger" id="btnLogoReset" type="button" title="Supprimer tous les logos personnalisés de la liste">↺ Reset la liste des logos</button>
+            </div>
           </div>
           <div class="hint mb">Le tirage est aléatoire et sans répétition. Ajoute tes propres logos (marques, jeux, créateurs, mèmes…) pour un contenu vraiment illimité !</div>
           <form id="customLogoForm" class="form-grid">
@@ -521,7 +540,7 @@
 
         <!-- Guide -->
         <section class="card guide-card">
-          <div class="card-head"><h2>🚀 Lancer ton live en 3 étapes</h2></div>
+          <div class="card-head"><h2><span class="h2-ico">🚀</span> Lancer ton live en 3 étapes</h2></div>
           <ol class="steps">
             <li><b>Connecte ton pseudo TikTok</b> dans l'onglet Direct, une fois ton live lancé.</li>
             <li><b>Copie le lien overlay</b> et colle-le dans TikTok LIVE Studio : Ajouter une source → <b>Lien</b> → coche <b>Résolution personnalisée</b> → <b>1080 × 1920</b> → son activé, puis clic droit sur la source → <b>Plein écran</b> → <b>Ajuster à l'écran</b>. Pour un rendu net : ne garde pas la taille par défaut 800 × 600 et n'étire pas la source. (Ou OBS → Source navigateur 1080 × 1920.)</li>

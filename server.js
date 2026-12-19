@@ -8,7 +8,7 @@ const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { store, DIRS, sanitizeSettings, LAYOUT_BLOCKS } = require('./lib/store');
+const { store, DIRS, sanitizeSettings, DEFAULT_SETTINGS, LAYOUT_BLOCKS } = require('./lib/store');
 const blobstore = require('./lib/blobstore');
 const logos = require('./lib/logos');
 const sounds = require('./lib/sounds');
@@ -145,7 +145,7 @@ function applySnapshotSettings(snap) {
     if (pub.layoutUpdatedAt !== undefined) next.layoutUpdatedAt = pub.layoutUpdatedAt;
     if (pub.music && typeof pub.music === 'object') {
       next.music = next.music && typeof next.music === 'object' ? next.music : {};
-      for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq', 'fallbackBuiltin']) {
+      for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq', 'playSeq', 'fallbackBuiltin']) {
         if (pub.music[k] !== undefined) next.music[k] = pub.music[k];
       }
     }
@@ -380,7 +380,7 @@ function updateSettings(patch = {}) {
   if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
   if (patch.music && typeof patch.music === 'object') {
     next.music = next.music && typeof next.music === 'object' ? next.music : {};
-    for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'fallbackBuiltin']) {
+    for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq', 'playSeq', 'fallbackBuiltin']) {
       if (patch.music[k] !== undefined) next.music[k] = patch.music[k];
     }
   }
@@ -655,6 +655,31 @@ app.get('/api/youtube/oembed', asyncRoute(async (req, res) => {
   }
 }));
 
+// Musique : lance (ou relance) la lecture dans l'overlay. Active la musique et
+// bascule sur la musique intégrée si aucun lien n'est configuré.
+app.post('/api/music/play', asyncRoute(async (req, res) => {
+  const next = JSON.parse(JSON.stringify(store.settings));
+  next.music = next.music && typeof next.music === 'object' ? next.music : {};
+  next.music.enabled = true;
+  if (!String(next.music.url || '').trim()) next.music.url = 'builtin';
+  next.music.playSeq = (Number(next.music.playSeq) || 0) + 1;
+  store.settings = sanitizeSettings(next);
+  game.activeMusicRequest = null;
+  persistSettings();
+  res.json({ ok: true, music: store.settings.music });
+}));
+
+// Musique : réinitialise tous les réglages (lien, volume, cadeau, secours) et
+// coupe la musique dans l'overlay.
+app.post('/api/music/reset', asyncRoute(async (req, res) => {
+  const next = JSON.parse(JSON.stringify(store.settings));
+  next.music = { ...DEFAULT_SETTINGS.music };
+  store.settings = sanitizeSettings(next);
+  game.activeMusicRequest = null;
+  persistSettings();
+  res.json({ ok: true, music: store.settings.music });
+}));
+
 // Musique suivante : incrémente le compteur écouté par l'overlay.
 app.post('/api/music/next', asyncRoute(async (req, res) => {
   const next = JSON.parse(JSON.stringify(store.settings));
@@ -703,6 +728,14 @@ app.post('/api/logos/custom', upload.single('image'), asyncRoute(async (req, res
   game.bumpRev();
   scheduleBroadcast();
   res.json({ ok: true, logo: { id: entry.id, name: entry.name, aliases: entry.aliases, custom: true } });
+}));
+
+// Réinitialise la liste des logos personnalisés (supprime tous les logos perso).
+app.post('/api/logos/reset', asyncRoute(async (req, res) => {
+  const removed = typeof logos.resetCustom === 'function' ? logos.resetCustom() : 0;
+  game.bumpRev();
+  scheduleBroadcast();
+  res.json({ ok: true, removed });
 }));
 
 app.delete('/api/logos/custom/:id', asyncRoute(async (req, res) => {

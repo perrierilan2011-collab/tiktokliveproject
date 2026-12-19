@@ -6,7 +6,7 @@
   <title>Devine le Logo — Audio du live</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     (function () {
       var file = location.protocol === 'file:';
@@ -16,29 +16,57 @@
   </script>
 </head>
 <body class="audio-page">
+  <div class="audio-bg" aria-hidden="true">
+    <span class="audio-glow ag1"></span>
+    <span class="audio-glow ag2"></span>
+    <span class="audio-glow ag3"></span>
+    <span class="audio-grid"></span>
+  </div>
+
   <main class="audio-shell">
-    <div class="audio-brand"><span class="brand-logo">🎯</span> DEVINE LE <span class="grad">LOGO</span> <span class="audio-brand-sub">Audio du live</span></div>
+    <div class="audio-brand">
+      <span class="brand-logo">🎯</span>
+      <span class="audio-brand-name">DEVINE LE <span class="grad">LOGO</span></span>
+      <span class="audio-brand-sub">Audio du live</span>
+    </div>
+
     <section class="audio-card">
-      <div class="audio-orb" id="audioOrb">🔈</div>
+      <div class="audio-orb-wrap">
+        <span class="audio-ring r1" aria-hidden="true"></span>
+        <span class="audio-ring r2" aria-hidden="true"></span>
+        <div class="audio-orb" id="audioOrb">🔈</div>
+      </div>
+      <div class="audio-kicker"><span class="audio-kicker-dot"></span> Centre audio</div>
       <h1 id="audioTitle">Audio du live</h1>
       <p class="audio-desc" id="audioStatusText">Connexion au studio…</p>
       <button class="btn primary big" id="audioUnlockBtn" type="button">🔊 Activer le son</button>
+
       <div class="audio-live-box">
-        <div class="audio-live-row"><span class="audio-live-label">Musique</span><span id="audioMusicState">Aucune playlist configurée.</span></div>
-        <div class="audio-live-row"><span class="audio-live-label">Titre</span><span id="audioTrack">—</span></div>
+        <div class="audio-live-row">
+          <span class="audio-live-label"><span class="live-ico">🎵</span> Musique</span>
+          <span id="audioMusicState">Aucune playlist configurée.</span>
+        </div>
+        <div class="audio-live-row">
+          <span class="audio-live-label"><span class="live-ico">💿</span> Titre</span>
+          <span id="audioTrack">—</span>
+        </div>
       </div>
+
       <div class="audio-test-row">
         <button class="btn secondary" id="audioTestBtn" type="button">▶ Tester une alerte</button>
         <button class="btn secondary" id="audioVoiceBtn" type="button">🗣 Tester la voix</button>
         <button class="btn secondary" id="audioMelodyBtn" type="button">🎵 Mélodie de test</button>
       </div>
+
       <p class="audio-note">
         Cette page joue uniquement le son du live (alertes, voix, musique). Ajoute-la comme source navigateur dans OBS / TikTok LIVE Studio si tu veux capturer le son séparément de l'image, ou utilise simplement l'overlay. Si tu utilises cette page en plus de l'overlay, ouvre l'overlay avec <code>?mute=1</code> pour éviter un double son.
         <br />Le son tente de démarrer automatiquement (source « Lien » avec <b>Turn on sound</b> dans TikTok LIVE Studio). Si aucun son ne démarre, clique sur <b>Activer le son</b> (les navigateurs stricts bloquent l'autoplay sans clic).
       </p>
     </section>
+
     <a class="audio-back" href="/control">← Retour au studio</a>
   </main>
+
   <div class="music-layer" id="musicLayer" aria-hidden="true"></div>
   <script>
     (function () {
