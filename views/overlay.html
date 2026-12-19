@@ -131,6 +131,12 @@
 
     <!-- Bandeau hors-ligne (visible seulement si aucun logo / erreur) -->
     <div class="conn-badge" id="connBadge" hidden>Connexion à l'overlay…</div>
+
+    <!-- Bouton de déverrouillage audio (masqué dès que le son est actif) -->
+    <button class="sound-pill" id="soundPill" type="button" hidden>
+      <span class="sound-pill-ico" id="soundPillIco">🔇</span>
+      <span id="soundPillText">Activer le son</span>
+    </button>
   </div>
 
   <!-- Musique de fond (playlist) : lecteur caché hors écran -->

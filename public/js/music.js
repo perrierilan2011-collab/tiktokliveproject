@@ -82,9 +82,14 @@
     const youtubes = [];
     const deezers = [];
     const audios = [];
+    const builtins = [];
     const invalid = [];
     const unsupported = [];
     for (const tok of tokens) {
+      if (/^(builtin(?::[a-z0-9_-]+)?|interne|musique[-_]?integree?)$/i.test(tok)) {
+        builtins.push(tok);
+        continue;
+      }
       const yt = parseYouTube(tok);
       if (yt) { youtubes.push(yt); continue; }
       const dz = parseDeezer(tok);
@@ -102,16 +107,18 @@
       invalid.push(tok);
     }
     let kind = 'none';
-    if (youtubes.length) kind = 'youtube';
+    if (builtins.length) kind = 'builtin';
+    else if (youtubes.length) kind = 'youtube';
     else if (deezers.length) kind = 'deezer';
     else if (audios.length) kind = 'audio';
-    return { kind, youtubes, deezers, audios, invalid, unsupported };
+    return { kind, youtubes, deezers, audios, builtins, invalid, unsupported };
   }
 
   function describe(text) {
     const parsed = parseSources(text);
     const hasText = String(text || '').trim().length > 0;
     const kinds = [];
+    if (parsed.builtins.length) kinds.push('builtin');
     if (parsed.youtubes.length) kinds.push('youtube');
     if (parsed.deezers.length) kinds.push('deezer');
     if (parsed.audios.length) kinds.push('audio');
@@ -125,8 +132,10 @@
           : 'Aucune playlist configurée.';
       }
     } else if (kinds.length > 1) {
-      const labels = { youtube: 'YouTube', deezer: 'Deezer', audio: 'audio direct' };
+      const labels = { builtin: 'musique intégrée', youtube: 'YouTube', deezer: 'Deezer', audio: 'audio direct' };
       message = 'Mélange de liens (' + kinds.map(k => labels[k]).join(' + ') + ') : seul le type ' + labels[parsed.kind] + ' est lu (garde un seul type de lien).';
+    } else if (parsed.kind === 'builtin') {
+      message = 'Musique intégrée détectée ✓ (aucun lien requis, fonctionne hors ligne)';
     } else if (parsed.kind === 'youtube') {
       message = parsed.youtubes[0].listId ? 'Playlist YouTube détectée ✓' : 'Vidéo YouTube détectée ✓';
     } else if (parsed.kind === 'deezer') {
@@ -195,11 +204,14 @@
       this.ytWidth = o.ytWidth || 200;
       this.ytHeight = o.ytHeight || 200;
       this.volume = 0.4;
+      this.master = 1;
+      this.fallbackBuiltin = true;
       this.enabled = true;
       this.rawUrl = '';
       this.kind = 'none';
       this.wantPlay = false;
-      this._parsed = { kind: 'none', youtubes: [], deezers: [], audios: [], invalid: [], unsupported: [] };
+      this._builtinActive = false;
+      this._parsed = { kind: 'none', youtubes: [], deezers: [], audios: [], builtins: [], invalid: [], unsupported: [] };
       this._skipSeq = null;
       // YouTube : playlist / vidéo
       this.yt = null;
@@ -242,6 +254,7 @@
     }
 
     _sourceLabel() {
+      if (this.kind === 'builtin') return 'Musique intégrée';
       if (this.kind === 'youtube') return this._ytLabel;
       if (this.kind === 'deezer') {
         if (!this.deezerTracks.length) return this.deezerInfo && this.deezerInfo.title ? 'Deezer : ' + this.deezerInfo.title : 'Deezer';
@@ -302,14 +315,16 @@
       const s = settings && typeof settings === 'object' ? settings : {};
       const raw = typeof s.url === 'string' ? s.url : '';
       const vol = clamp01(s.volume == null ? 0.4 : s.volume);
+      const master = clamp01(s.master == null ? 1 : s.master);
       const enabled = s.enabled == null ? true : !!s.enabled;
       this.enabled = enabled;
+      if (s.fallbackBuiltin != null) this.fallbackBuiltin = !!s.fallbackBuiltin;
 
+      const masterChanged = Math.abs(master - this.master) > 0.0005;
+      if (masterChanged) this.master = master;
       const volChanged = Math.abs(vol - this.volume) > 0.0005;
-      if (volChanged) {
-        this.volume = vol;
-        this._applyVolume();
-      }
+      if (volChanged) this.volume = vol;
+      if (volChanged || masterChanged) this._applyVolume();
 
       const prevRaw = this.rawUrl;
       const parsed = parseSources(raw);
@@ -339,22 +354,27 @@
     }
 
     _applyVolume() {
-      if (this.kind === 'youtube') {
+      const eff = clamp01(this.volume * this.master);
+      if (this.kind === 'builtin') {
+        if (window.LiveAudio && typeof window.LiveAudio.setBuiltinMusicVolume === 'function') {
+          try { window.LiveAudio.setBuiltinMusicVolume(eff); } catch { /* ignore */ }
+        }
+      } else if (this.kind === 'youtube') {
         if (this.yt && this.ytReady) {
-          try { this.yt.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+          try { this.yt.setVolume(Math.round(eff * 100)); } catch { /* ignore */ }
         }
       } else if (this.kind === 'audio' && this.audio) {
-        try { this.audio.volume = this.volume; } catch { /* ignore */ }
+        try { this.audio.volume = eff; } catch { /* ignore */ }
       } else if (this.kind === 'deezer') {
         if (this.ytDz && this.ytDzReady) {
-          try { this.ytDz.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+          try { this.ytDz.setVolume(Math.round(eff * 100)); } catch { /* ignore */ }
         }
         if (this.dzAudio) {
-          try { this.dzAudio.volume = this.volume; } catch { /* ignore */ }
+          try { this.dzAudio.volume = eff; } catch { /* ignore */ }
         }
       }
       if (this._reqYt && this._reqReady) {
-        try { this._reqYt.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+        try { this._reqYt.setVolume(Math.round(eff * 100)); } catch { /* ignore */ }
       }
       this._updateDataset();
     }
@@ -366,13 +386,18 @@
       this.deezerIndex = 0;
       this._deezerFailCount = 0;
       this._destroyRequest();
+      this._destroyBuiltin();
       this._destroyYouTube();
       this._destroyDeezerYt();
       this._destroyDeezerAudio();
       this._destroyAudio();
       this._parsed = parsed;
 
-      if (parsed.kind === 'youtube' && parsed.youtubes.length) {
+      if (parsed.kind === 'builtin' && parsed.builtins && parsed.builtins.length) {
+        this.kind = 'builtin';
+        if (this.wantPlay) this._startBuiltin();
+        else this._setStatus('paused', 'Musique en pause');
+      } else if (parsed.kind === 'youtube' && parsed.youtubes.length) {
         const src = parsed.youtubes[0];
         this.kind = 'youtube';
         this._ytLabel = src.listId ? 'Lecture de la playlist YouTube' : 'Lecture YouTube';
@@ -391,12 +416,70 @@
       this._updateDataset();
     }
 
+    _startBuiltin() {
+      if (!this.wantPlay || this._request) return;
+      if (!window.LiveAudio || typeof window.LiveAudio.startBuiltinMusic !== 'function') {
+        this._setStatus('error', 'Musique intégrée indisponible dans ce navigateur.');
+        return;
+      }
+      const ok = window.LiveAudio.startBuiltinMusic(clamp01(this.volume * this.master));
+      this._builtinActive = !!ok;
+      if (!ok) {
+        this._setStatus('error', 'Audio bloqué par le navigateur : clique sur « Activer le son ».');
+        return;
+      }
+      const unlockedNow = !window.LiveAudio.getState || !window.LiveAudio.getState().unlocked;
+      if (unlockedNow) {
+        this._setStatus('playing', '🎵 Musique intégrée — clique sur « Activer le son »');
+        this._armUnlock();
+      } else {
+        this._setStatus('playing', '🎵 Musique intégrée (sans lien)');
+      }
+    }
+
+    _destroyBuiltin() {
+      this._builtinActive = false;
+      if (window.LiveAudio && typeof window.LiveAudio.stopBuiltinMusic === 'function') {
+        try { window.LiveAudio.stopBuiltinMusic(); } catch { /* ignore */ }
+      }
+    }
+
+    /** Si le lien échoue, lance la musique intégrée (si activée) au lieu de rester muet. */
+    _fallbackBuiltin(reason) {
+      if (!this.fallbackBuiltin || !this.wantPlay || this._request || !this.enabled) {
+        this._setStatus('error', reason || 'Lecture impossible.');
+        return;
+      }
+      this._destroyRequest();
+      this._destroyYouTube();
+      this._destroyDeezerYt();
+      this._destroyDeezerAudio();
+      this._destroyAudio();
+      this._destroyBuiltin();
+      this._deezerGen++;
+      this._parsed = { ...this._parsed, kind: 'builtin', builtins: ['lofi'] };
+      this.kind = 'builtin';
+      const ok = window.LiveAudio && typeof window.LiveAudio.startBuiltinMusic === 'function'
+        && window.LiveAudio.startBuiltinMusic(clamp01(this.volume * this.master));
+      this._builtinActive = !!ok;
+      if (!ok) {
+        this._setStatus('error', reason || 'Lecture impossible.');
+        return;
+      }
+      this._setStatus('playing', '🎵 Musique intégrée (secours) — ' + (reason || 'lien indisponible'));
+      if (!window.LiveAudio.getState || !window.LiveAudio.getState().unlocked) this._armUnlock();
+    }
+
     _resume() {
       if (this._request) {
         if (this._reqYt && this._reqReady) {
           try { this._reqYt.playVideo(); } catch { /* ignore */ }
         }
         this._setStatus('loading', 'Reprise de la musique choisie…');
+        return;
+      }
+      if (this.kind === 'builtin') {
+        if (!this._builtinActive) this._startBuiltin();
         return;
       }
       if (this.kind === 'youtube') {
@@ -443,7 +526,10 @@
       if (this._request && this._reqYt && this._reqReady) {
         try { this._reqYt.pauseVideo(); } catch { /* ignore */ }
       }
-      if (this.kind === 'youtube') {
+      if (this.kind === 'builtin') {
+        this._destroyBuiltin();
+        this._setStatus('paused', 'Musique en pause');
+      } else if (this.kind === 'youtube') {
         if (this.yt && this.ytReady) {
           try { this.yt.pauseVideo(); } catch { /* ignore */ }
         }
@@ -472,7 +558,9 @@
         this._setStatus(this.kind === 'none' && !this.rawUrl ? 'idle' : 'paused', idleText);
         return;
       }
-      if (this.kind === 'youtube') {
+      if (this.kind === 'builtin') {
+        if (!this._builtinActive) this._startBuiltin();
+      } else if (this.kind === 'youtube') {
         const src = this._parsed.youtubes && this._parsed.youtubes[0];
         if (this.yt && this.ytReady) {
           try { this.yt.playVideo(); } catch { /* ignore */ }
@@ -511,6 +599,15 @@
       if (hadRequest) {
         this._destroyRequest();
         this._updateDataset();
+      }
+      if (this.kind === 'builtin') {
+        if (!this.wantPlay) {
+          this._setStatus('paused', 'Musique en pause');
+          return;
+        }
+        this._destroyBuiltin();
+        this._startBuiltin();
+        return;
       }
       if (this.kind === 'youtube') {
         if (!this.wantPlay) {
@@ -593,7 +690,7 @@
                   return;
                 }
                 this._reqReady = true;
-                try { e.target.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+                try { e.target.setVolume(Math.round(clamp01(this.volume * this.master) * 100)); } catch { /* ignore */ }
                 try { e.target.playVideo(); } catch { /* ignore */ }
               },
               onStateChange: (e) => {
@@ -737,7 +834,7 @@
               this.ytReady = true;
               stopObserver();
               fixIframe();
-              try { e.target.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+              try { e.target.setVolume(Math.round(clamp01(this.volume * this.master) * 100)); } catch { /* ignore */ }
               try { if (src.listId) e.target.setLoop(true); } catch { /* ignore */ }
               if (this.wantPlay) {
                 try { e.target.playVideo(); } catch { /* ignore */ }
@@ -767,7 +864,11 @@
               if (gen !== this.ytGen) return;
               stopObserver();
               this._ytStarted = false;
-              this._setStatus('error', youtubeErrorText(e && e.data));
+              const reason = youtubeErrorText(e && e.data);
+              setTimeout(() => {
+                if (gen !== this.ytGen) return;
+                this._fallbackBuiltin(reason);
+              }, 0);
             },
           },
         };
@@ -784,13 +885,13 @@
           this.yt = new YT.Player(host, config);
         } catch {
           this._ytStarted = false;
-          this._setStatus('error', 'Impossible de lancer la playlist YouTube.');
+          this._fallbackBuiltin('Impossible de lancer la playlist YouTube.');
         }
       }).catch(() => {
         if (gen !== this.ytGen || this.kind !== 'youtube') return;
         stopObserver();
         this._ytStarted = false;
-        this._setStatus('error', 'Impossible de charger le lecteur YouTube (vérifie ta connexion internet).');
+        this._fallbackBuiltin('Impossible de charger le lecteur YouTube (vérifie ta connexion internet).');
       });
     }
 
@@ -818,7 +919,7 @@
       this._audioTriedProxy = false;
       const a = new Audio();
       a.preload = 'auto';
-      a.volume = this.volume;
+      a.volume = clamp01(this.volume * this.master);
       a.addEventListener('ended', () => {
         if (this.audio !== a || a._dtlSeq !== this._trackSeq) return;
         this._audioFailCount = 0;
@@ -893,7 +994,9 @@
           if (this._reqYt && this._reqReady) { try { this._reqYt.playVideo(); } catch { /* ignore */ } }
           return;
         }
-        if (this.kind === 'youtube') {
+        if (this.kind === 'builtin') {
+          if (!this._builtinActive) this._startBuiltin();
+        } else if (this.kind === 'youtube') {
           if (this.yt && this.ytReady) { try { this.yt.playVideo(); } catch { /* ignore */ } }
         } else if (this.kind === 'audio') {
           this._playAudio();
@@ -925,7 +1028,7 @@
       if (this.audioTracks.length > 1 && this._audioFailCount < this.audioTracks.length) {
         this._nextAudio(true);
       } else {
-        this._setStatus('error', "Impossible de lire ce lien audio. Vérifie qu'il pointe vers un fichier .mp3 valide.");
+        this._fallbackBuiltin("Impossible de lire ce lien audio. Vérifie qu'il pointe vers un fichier .mp3 valide.");
       }
     }
 
@@ -1021,7 +1124,7 @@
           const msg = !raw || /failed to fetch|networkerror|load failed/i.test(raw)
             ? 'Impossible de joindre Deezer (vérifie ta connexion internet).'
             : raw;
-          this._setStatus('error', msg);
+          this._fallbackBuiltin(msg);
         });
     }
 
@@ -1086,7 +1189,7 @@
       this._destroyDeezerAudio();
       this._updateDataset();
       if (this.ytDz && this.ytDzReady) {
-        try { this.ytDz.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+        try { this.ytDz.setVolume(Math.round(clamp01(this.volume * this.master) * 100)); } catch { /* ignore */ }
         if (this._dzLoadedId !== info.videoId || this._dzLoadedBad) {
           this._dzLoadedId = info.videoId;
           this._dzLoadedItem = item;
@@ -1137,7 +1240,7 @@
                 }
                 this.ytDzReady = true;
                 this._fixYtIframe(host, 'Musique Deezer YouTube');
-                try { e.target.setVolume(Math.round(this.volume * 100)); } catch { /* ignore */ }
+                try { e.target.setVolume(Math.round(clamp01(this.volume * this.master) * 100)); } catch { /* ignore */ }
                 if (this.wantPlay && !this._request) {
                   try { e.target.playVideo(); } catch { /* ignore */ }
                 } else if (!this.wantPlay) {
@@ -1241,7 +1344,7 @@
       this._destroyDeezerAudio();
       const a = new Audio();
       a.preload = 'auto';
-      a.volume = this.volume;
+      a.volume = clamp01(this.volume * this.master);
       const seq = ++this._dzAudioSeq;
       a._dtlDzSeq = seq;
       a.addEventListener('playing', () => {
@@ -1271,7 +1374,7 @@
     _deezerAdvanceAfterFailure() {
       this._deezerFailCount++;
       if (this._deezerFailCount >= Math.max(1, this.deezerTracks.length)) {
-        this._setStatus('error', "Impossible de lire cette playlist Deezer (titres introuvables sur YouTube et sans extrait).");
+        this._fallbackBuiltin("Impossible de lire cette playlist Deezer (titres introuvables sur YouTube et sans extrait).");
         return;
       }
       this._deezerNext(true);
@@ -1298,6 +1401,7 @@
       this.deezerTracks = [];
       this.deezerIndex = 0;
       this._destroyRequest();
+      this._destroyBuiltin();
       this._destroyYouTube();
       this._destroyDeezerYt();
       this._destroyDeezerAudio();

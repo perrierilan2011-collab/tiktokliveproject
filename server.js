@@ -133,7 +133,7 @@ function applySnapshotSettings(snap) {
   const next = JSON.parse(JSON.stringify(store.settings));
   const pub = snap.settings && typeof snap.settings === 'object' ? snap.settings : null;
   if (pub) {
-    for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'background', 'masterVolume']) {
+    for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'background', 'masterVolume', 'alertsVolume', 'voiceVolume']) {
       if (pub[k] !== undefined) next[k] = pub[k];
     }
     if (pub.username !== undefined) next.username = pub.username;
@@ -145,7 +145,7 @@ function applySnapshotSettings(snap) {
     if (pub.layoutUpdatedAt !== undefined) next.layoutUpdatedAt = pub.layoutUpdatedAt;
     if (pub.music && typeof pub.music === 'object') {
       next.music = next.music && typeof next.music === 'object' ? next.music : {};
-      for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq']) {
+      for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'skipSeq', 'fallbackBuiltin']) {
         if (pub.music[k] !== undefined) next.music[k] = pub.music[k];
       }
     }
@@ -369,13 +369,13 @@ function persistSettings() {
 function updateSettings(patch = {}) {
   const current = store.settings;
   const next = JSON.parse(JSON.stringify(current));
-  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume']) {
+  for (const k of ['roundDuration', 'nextDelay', 'autoNext', 'guessBoardSize', 'startBlur', 'showChat', 'showGiftBoard', 'showGuessBoard', 'background', 'masterVolume', 'alertsVolume', 'voiceVolume']) {
     if (patch[k] !== undefined) next[k] = patch[k];
   }
   if (patch.username !== undefined) next.username = sanitizeUsername(patch.username);
   if (patch.music && typeof patch.music === 'object') {
     next.music = next.music && typeof next.music === 'object' ? next.music : {};
-    for (const k of ['url', 'volume', 'enabled', 'requestDiamonds']) {
+    for (const k of ['url', 'volume', 'enabled', 'requestDiamonds', 'fallbackBuiltin']) {
       if (patch.music[k] !== undefined) next.music[k] = patch.music[k];
     }
   }
@@ -428,6 +428,7 @@ function publicSettings(settings) {
     startBlur: settings.startBlur,
     showChat: settings.showChat, showGiftBoard: settings.showGiftBoard, showGuessBoard: settings.showGuessBoard,
     background: settings.background, masterVolume: settings.masterVolume,
+    alertsVolume: settings.alertsVolume, voiceVolume: settings.voiceVolume,
     music: settings.music,
     layout: settings.layout, layoutUpdatedAt: Number(settings.layoutUpdatedAt) || 0,
     username: settings.username,
@@ -831,6 +832,7 @@ app.use(express.static(PUBLIC_DIR, { index: false, maxAge: 0 }));
 app.get(['/', '/index.html'], sendPage('index.html'));
 app.get(['/overlay', '/overlay/'], sendPage('overlay.html'));
 app.get(['/control', '/control/'], sendPage('control.html'));
+app.get(['/audio', '/audio/'], sendPage('audio.html'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable' }));
 

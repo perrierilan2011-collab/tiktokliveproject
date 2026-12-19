@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Devine le Logo LIVE — Le jeu de logos pour tes lives TikTok</title>
-  <meta name="description" content="Jeu de devinettes de logos pour TikTok LIVE : chat connecté, dé-pixelisation progressive, alertes cadeaux avec sons, classements et overlay prêt pour TikTok LIVE Studio / OBS." />
+  <meta name="description" content="Jeu de devinettes de logos pour TikTok LIVE : chat connecté, dé-pixelisation progressive, alertes cadeaux avec sons, musique, classements et overlay prêt pour TikTok LIVE Studio / OBS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     // Chemins relatifs si le fichier HTML est ouvert directement (file://), absolus sinon.
     (function () {
@@ -19,9 +19,9 @@
 </head>
 <body>
   <div class="lp-bg" aria-hidden="true">
-    <div class="lp-blob b1"></div>
-    <div class="lp-blob b2"></div>
-    <div class="lp-blob b3"></div>
+    <div class="lp-glow g1"></div>
+    <div class="lp-glow g2"></div>
+    <div class="lp-glow g3"></div>
     <div class="lp-grid"></div>
   </div>
 
@@ -120,6 +120,11 @@
           <p>Chaque cadeau déclenche une alerte animée et un son selon son palier (petit, moyen, gros, légendaire). Sons synthétisés inclus, ou tes sons <b>MyInstant</b> / fichiers audio.</p>
         </article>
         <article class="lp-feature">
+          <div class="lp-fico">🎵</div>
+          <h3>Musique &amp; centre audio</h3>
+          <p>Playlist YouTube ou Deezer, titres complets, musique intégrée de secours et voix de révélation. Tous les volumes se règlent au même endroit, avec des boutons de test.</p>
+        </article>
+        <article class="lp-feature">
           <div class="lp-fico">🏆</div>
           <h3>Classements en direct</h3>
           <p>Top cadeaux (diamants) et top devineurs (points) s'affichent sur le live et se mettent à jour à chaque événement. La taille du classement des devineurs est réglable (1 à 10) !</p>
@@ -133,6 +138,11 @@
           <div class="lp-fico">📱</div>
           <h3>Prêt pour TikTok LIVE Studio</h3>
           <p>Overlay vertical <b>1080 × 1920</b> pensé pour TikTok, avec un rendu de logo haute définition (canvas 2048 × 2048) et sans flou de composition. Colle le lien dans une source « Lien » (ou une source navigateur OBS), active le son, et c'est parti.</p>
+        </article>
+        <article class="lp-feature">
+          <div class="lp-fico">🎨</div>
+          <h3>Habillage personnalisable</h3>
+          <p>Déplace, masque ou redimensionne chaque bloc de l'overlay directement à la souris dans l'éditeur visuel, puis retrouve ta mise en page sur tous tes lives.</p>
         </article>
       </div>
     </section>
@@ -178,16 +188,20 @@
           <p>Dans TikTok LIVE Studio, clique sur <b>Ajouter une source</b> puis choisis <b>Lien</b>. Colle le lien de l'overlay, active la résolution personnalisée et mets <b>1080 × 1920</b>, avec le son activé. TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent). Tu peux aussi passer par OBS (Source navigateur 1080 × 1920) puis la caméra virtuelle OBS dans LIVE Studio.</p>
         </details>
         <details>
+          <summary>Le son ne démarre pas ou je coupe le son de mon PC, que faire ?</summary>
+          <p>Les navigateurs bloquent la lecture automatique : clique une fois sur <b>Activer le son</b> dans le studio ou sur la pilule affichée sur l'overlay. Pour garder le son dans le live même si le son de ton PC est coupé, capture l'audio de la source navigateur dans OBS / TikTok LIVE Studio, ou ajoute la page <b>Audio du live</b> (<code>/audio</code>) comme source séparée.</p>
+        </details>
+        <details>
           <summary>Comment le chat et les cadeaux TikTok sont-ils récupérés ?</summary>
           <p>Le serveur utilise la bibliothèque open source <code>tiktok-live-connector</code>. Tu entres simplement ton pseudo TikTok dans le studio pendant que tu es en live. Si TikTok refuse la connexion (erreur 401 « Anonymous access ») ou limite les signatures, crée une clé API Euler Stream gratuite et colle-la dans le champ <b>Clé API Euler Stream</b> du studio.</p>
         </details>
         <details>
           <summary>Comment marcher avec MyInstant ou mes propres sons ?</summary>
-          <p>Dans le studio, section <b>Sons &amp; alertes cadeaux</b>, colle un lien de page MyInstant (le serveur extrait automatiquement le fichier audio) ou un lien direct <code>.mp3</code>, puis clique sur <b>OK</b>. Tu peux aussi importer un fichier audio (mp3, wav, ogg, m4a…) pour chaque palier de cadeau et pour la révélation du logo. Par défaut, des sons sont synthétisés automatiquement.</p>
+          <p>Dans le studio, onglet <b>Audio</b>, section <b>Sons &amp; alertes cadeaux</b>, colle un lien de page MyInstant (le serveur extrait automatiquement le fichier audio) ou un lien direct <code>.mp3</code>, puis clique sur <b>OK</b>. Tu peux aussi importer un fichier audio (mp3, wav, ogg, m4a…) pour chaque palier de cadeau et pour la révélation du logo. Par défaut, des sons sont synthétisés automatiquement.</p>
         </details>
         <details>
           <summary>Puis-je ajouter mes propres logos ?</summary>
-          <p>Oui ! Dans le studio, section <b>Logos personnalisés</b>, ajoute un nom, des réponses alternatives et une image (fichier ou URL). Tes logos rejoignent le tirage aléatoire, sans limite.</p>
+          <p>Oui ! Dans le studio, onglet <b>Outils</b>, section <b>Logos personnalisés</b>, ajoute un nom, des réponses alternatives et une image (fichier ou URL). Tes logos rejoignent le tirage aléatoire, sans limite.</p>
         </details>
         <details>
           <summary>Puis-je tester sans être en live ?</summary>

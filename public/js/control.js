@@ -43,7 +43,37 @@
     }
   }
   $('copyOverlayBtn').addEventListener('click', copyOverlayUrl);
-  $('copyOverlayBtn2').addEventListener('click', copyOverlayUrl);
+  if ($('copyOverlayBtn2')) $('copyOverlayBtn2').addEventListener('click', copyOverlayUrl);
+
+  // ── Navigation par onglets (interface simplifiée) ─────────────────────────
+  const TAB_KEY = 'dtl-studio-tab-v1';
+  const tabButtons = Array.from(document.querySelectorAll('[data-tab]'));
+  const tabPanels = Array.from(document.querySelectorAll('[data-panel]'));
+  function activateTab(name, persist) {
+    const valid = tabButtons.some(b => b.dataset.tab === name) ? name : 'live';
+    tabButtons.forEach(b => {
+      const on = b.dataset.tab === valid;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    tabPanels.forEach(p => p.classList.toggle('active', p.dataset.panel === valid));
+    if (persist) {
+      try { localStorage.setItem(TAB_KEY, valid); } catch { /* ignore */ }
+      try { history.replaceState(null, '', '#' + valid); } catch { /* ignore */ }
+    }
+    if (valid === 'layout') {
+      const card = $('layoutCard');
+      if (card && window.requestAnimationFrame) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    }
+  }
+  tabButtons.forEach(btn => btn.addEventListener('click', () => activateTab(btn.dataset.tab, true)));
+  window.addEventListener('hashchange', () => activateTab(location.hash.replace(/^#/, ''), false));
+  (function initTab() {
+    let saved = '';
+    try { saved = localStorage.getItem(TAB_KEY) || ''; } catch { /* ignore */ }
+    const fromHash = location.hash.replace(/^#/, '');
+    activateTab(fromHash || saved || 'live', false);
+  })();
 
   // ── API ───────────────────────────────────────────────────────────────────
   const API = {
@@ -99,7 +129,9 @@
   let customSig = '';
   let soundSig = '';
   let liveBlock = 1;
-  let lastMusicSettings = { url: '', volume: 0.4, enabled: true, requestDiamonds: 50, skipSeq: 0 };
+  let lastMusicSettings = { url: '', volume: 0.4, enabled: true, requestDiamonds: 50, skipSeq: 0, fallbackBuiltin: true };
+  let musicUrlDirty = false;
+  let lastSettings = {};
   let musicPickSig = '';
   let musicPreviewOn = false;
   let musicPreviewPlayer = null;
@@ -125,7 +157,7 @@
     if (key === 'nextDelay') return Math.round(value) + ' s';
     if (key === 'guessBoardSize') return Math.round(value) + (Math.round(value) > 1 ? ' devineurs' : ' devineur');
     if (key === 'startBlur') return Math.round(value) + ' %';
-    if (key === 'masterVolume') return Math.round(value * 100) + ' %';
+    if (key === 'masterVolume' || key === 'alertsVolume' || key === 'voiceVolume') return Math.round(value * 100) + ' %';
     return String(value);
   }
   function startBlurGrid(pct) {
@@ -152,7 +184,7 @@
     }
   }
   function syncLabelsFromState(settings) {
-    for (const key of ['roundDuration', 'nextDelay', 'guessBoardSize', 'startBlur', 'masterVolume']) {
+    for (const key of ['roundDuration', 'nextDelay', 'guessBoardSize', 'startBlur', 'masterVolume', 'alertsVolume', 'voiceVolume']) {
       setSettingLabel(key, settings[key]);
     }
   }
@@ -254,7 +286,7 @@
   }
 
   // ── Musique de fond (playlist) ────────────────────────────────────────────
-  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (titres complets via YouTube), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.';
+  const MUSIC_HINT_DEFAULT = 'Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (titres complets via YouTube), liens audio directs, ou « builtin » pour la musique intégrée (sans lien, fonctionne hors ligne). Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.';
 
   function updateMusicHint(text) {
     const hint = $('musicUrlHint');
@@ -267,7 +299,7 @@
     }
     const info = window.LiveMusic.describe(raw);
     hint.textContent = info.message;
-    const mixed = ['youtubes', 'deezers', 'audios'].filter(k => info[k] && info[k].length).length > 1;
+    const mixed = ['builtins', 'youtubes', 'deezers', 'audios'].filter(k => info[k] && info[k].length).length > 1;
     const extra = info.invalid.length > 0 || (info.unsupported && info.unsupported.length > 0);
     hint.classList.toggle('ok', info.kind !== 'none' && !mixed && !extra);
     hint.classList.toggle('warn', extra || mixed);
@@ -294,11 +326,13 @@
           : dz.shortUrl ? 'Lien Deezer'
             : dz.kind === 'track' ? 'Titre Deezer'
               : dz.kind === 'album' ? 'Album Deezer' : 'Playlist Deezer';
-        const src = info.kind === 'youtube'
-          ? (info.youtubes[0].listId ? 'Playlist YouTube' : 'Vidéo YouTube')
-          : info.kind === 'deezer'
-            ? deezerLabel + (dz && dz.kind === 'track' ? ' (lecture complète)' : ' (titres complets)')
-            : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
+        const src = info.kind === 'builtin'
+          ? 'Musique intégrée (sans lien)'
+          : info.kind === 'youtube'
+            ? (info.youtubes[0].listId ? 'Playlist YouTube' : 'Vidéo YouTube')
+            : info.kind === 'deezer'
+              ? deezerLabel + (dz && dz.kind === 'track' ? ' (lecture complète)' : ' (titres complets)')
+              : (info.audios.length > 1 ? info.audios.length + ' pistes audio' : 'Lien audio direct');
         if (!m.enabled) {
           text = src + ' enregistrée • musique désactivée (coche « Activer la musique dans l\'overlay »).';
         } else {
@@ -348,10 +382,25 @@
       enabled: raw.enabled == null ? true : !!raw.enabled,
       requestDiamonds: Number.isFinite(Number(raw.requestDiamonds)) ? Math.max(0, Math.round(Number(raw.requestDiamonds))) : 50,
       skipSeq: Number.isFinite(Number(raw.skipSeq)) ? Math.max(0, Math.round(Number(raw.skipSeq))) : 0,
+      fallbackBuiltin: raw.fallbackBuiltin == null ? true : !!raw.fallbackBuiltin,
     };
     lastMusicSettings = m;
+    if (musicPreviewOn && musicPreviewPlayer) {
+      try {
+        musicPreviewPlayer.apply({
+          url: musicPreviewSourceUrl,
+          volume: m.volume,
+          enabled: true,
+          master: typeof lastSettings.masterVolume === 'number' ? lastSettings.masterVolume : 1,
+          fallbackBuiltin: m.fallbackBuiltin !== false,
+        });
+      } catch { /* ignore */ }
+    }
     const ta = $('musicUrl');
-    if (ta && !isEditing(ta)) ta.value = m.url;
+    if (ta) {
+      if (ta.value.trim() === String(m.url || '').trim()) musicUrlDirty = false;
+      if (!isEditing(ta) && !musicUrlDirty) ta.value = m.url;
+    }
     const range = $('musicVolume');
     if (range && !isEditing(range)) {
       range.value = String(m.volume);
@@ -361,6 +410,8 @@
     if (reqInput && !isEditing(reqInput)) reqInput.value = String(m.requestDiamonds);
     const chk = $('musicEnabled');
     if (chk && !isEditing(chk)) chk.checked = m.enabled;
+    const fb = $('musicFallbackBuiltin');
+    if (fb && !isEditing(fb)) fb.checked = m.fallbackBuiltin;
     updateMusicHint(ta ? ta.value : m.url);
     renderMusicSummary();
   }
@@ -385,7 +436,7 @@
     const url = ($('musicUrl').value || '').trim();
     const parsed = window.LiveMusic.parseSources(url);
     if (parsed.kind === 'none') {
-      toast('Colle d\'abord une playlist YouTube, une playlist Deezer ou un lien audio direct (.mp3).', 'err');
+      toast('Colle d\'abord une playlist YouTube, Deezer, un lien audio direct (.mp3) ou « builtin ».', 'err');
       return;
     }
     stopMusicPreview();
@@ -410,7 +461,13 @@
         statusEl.classList.toggle('error', status.state === 'error');
       },
     });
-    musicPreviewPlayer.apply({ url, volume: Number.isFinite(vol) ? vol : 0.4, enabled: true });
+    musicPreviewPlayer.apply({
+      url,
+      volume: Number.isFinite(vol) ? vol : 0.4,
+      enabled: true,
+      master: typeof lastSettings.masterVolume === 'number' ? lastSettings.masterVolume : 1,
+      fallbackBuiltin: lastMusicSettings.fallbackBuiltin !== false,
+    });
   }
 
   async function saveMusicUrl(showToast) {
@@ -446,6 +503,7 @@
     try {
       await API.post('/api/settings', { music: { url } });
       lastMusicSettings = { ...lastMusicSettings, url };
+      musicUrlDirty = false;
       if (showToast) toast(url ? 'Playlist enregistrée ! Elle est lue dans l\'overlay.' : 'Musique de fond retirée.', 'ok');
       if (musicPreviewOn && url !== previous) startMusicPreview();
       else renderMusicSummary();
@@ -883,6 +941,15 @@
 
     // Réglages
     const settings = st.settings || {};
+    lastSettings = settings;
+    if (window.LiveAudio && typeof window.LiveAudio.setMix === 'function') {
+      window.LiveAudio.setMix({
+        master: typeof settings.masterVolume === 'number' ? settings.masterVolume : 0.85,
+        alerts: typeof settings.alertsVolume === 'number' ? settings.alertsVolume : 1,
+        voice: typeof settings.voiceVolume === 'number' ? settings.voiceVolume : 1,
+      });
+    }
+    renderAudioUi();
     document.querySelectorAll('[data-setting]').forEach(el => {
       if (el.type === 'range') {
         if (!isEditing(el)) { el.value = settings[el.dataset.setting]; setSettingLabel(el.dataset.setting, settings[el.dataset.setting]); }
@@ -1226,6 +1293,71 @@
     catch (e) { toast(e.message, 'err'); }
   });
 
+  // ── Centre audio ──────────────────────────────────────────────────────────
+  function renderAudioUi(s) {
+    const st = s || (window.LiveAudio && typeof window.LiveAudio.getState === 'function'
+      ? window.LiveAudio.getState()
+      : { unlocked: false, supported: false });
+    if (!st) return;
+    const unlocked = !!st.unlocked;
+    const supported = st.supported !== false;
+    const icon = $('audioIcon');
+    if (icon) {
+      icon.textContent = !supported ? '🔇' : unlocked ? '🔊' : '🔈';
+      icon.classList.toggle('on', unlocked);
+    }
+    const txt = $('audioStateText');
+    if (txt) {
+      txt.textContent = !supported
+        ? 'Ce navigateur ne prend pas en charge le moteur audio.'
+        : unlocked
+          ? 'Son actif sur cette page : les aperçus et tests fonctionnent. Pour le direct, active aussi le son dans l\'overlay s\'il affiche « Activer le son ».'
+          : 'Son en attente sur cette page : clique sur « Activer le son » pour autoriser les aperçus et tests (et fais de même dans l\'overlay si besoin).';
+    }
+    const btn = $('btnAudioUnlock');
+    if (btn) {
+      btn.disabled = unlocked || !supported;
+      btn.textContent = unlocked ? 'Son actif ✓' : 'Activer le son';
+    }
+    const pill = $('audioPill');
+    if (pill) {
+      pill.classList.toggle('on', unlocked);
+      pill.classList.toggle('off', !unlocked);
+      const pTxt = $('audioPillText');
+      if (pTxt) pTxt.textContent = !supported ? 'Son indisponible' : unlocked ? 'Son actif' : 'Activer le son';
+    }
+  }
+  function initAudioUi() {
+    const unlock = () => { if (window.LiveAudio) window.LiveAudio.unlock(); };
+    if (window.LiveAudio && typeof window.LiveAudio.onChange === 'function') {
+      window.LiveAudio.onChange(renderAudioUi);
+    } else {
+      renderAudioUi({ unlocked: false, supported: false });
+    }
+    const btn = $('btnAudioUnlock');
+    if (btn) btn.addEventListener('click', () => { unlock(); renderAudioUi(); });
+    const pill = $('audioPill');
+    if (pill) pill.addEventListener('click', unlock);
+    const tAlert = $('btnAudioTest');
+    if (tAlert) tAlert.addEventListener('click', () => {
+      unlock();
+      if (window.LiveAudio && state && state.sounds) window.LiveAudio.play('win', 0, state.sounds);
+      else if (window.LiveAudio) window.LiveAudio.testMelody();
+    });
+    const tVoice = $('btnAudioVoiceTest');
+    if (tVoice) tVoice.addEventListener('click', () => {
+      unlock();
+      if (window.LiveAudio) window.LiveAudio.speak('Bonjour ! Le son du live fonctionne.');
+    });
+    const tMelody = $('btnAudioMelody');
+    if (tMelody) tMelody.addEventListener('click', () => {
+      unlock();
+      if (window.LiveAudio) window.LiveAudio.testMelody();
+    });
+    renderAudioUi();
+  }
+  initAudioUi();
+
   // ── Sons ──────────────────────────────────────────────────────────────────
   const soundRows = document.querySelector('.sound-rows');
   soundRows.addEventListener('click', async (e) => {
@@ -1279,10 +1411,16 @@
   });
 
   // ── Musique de fond : événements ──────────────────────────────────────────
-  $('musicUrl').addEventListener('input', (e) => updateMusicHint(e.target.value));
+  $('musicUrl').addEventListener('input', (e) => {
+    musicUrlDirty = true;
+    updateMusicHint(e.target.value);
+  });
   $('musicUrl').addEventListener('change', () => {
     const el = $('musicUrl');
-    if (el.value.trim() === String(lastMusicSettings.url || '').trim()) return;
+    if (el.value.trim() === String(lastMusicSettings.url || '').trim()) {
+      musicUrlDirty = false;
+      return;
+    }
     saveMusicUrl(false);
   });
   $('btnMusicSave').addEventListener('click', () => saveMusicUrl(true));
@@ -1328,7 +1466,13 @@
     $('musicVolumeVal').textContent = Math.round(vol * 100) + ' %';
     lastMusicSettings = { ...lastMusicSettings, volume: vol };
     if (musicPreviewOn && musicPreviewPlayer) {
-      musicPreviewPlayer.apply({ url: musicPreviewSourceUrl, volume: vol, enabled: true });
+      musicPreviewPlayer.apply({
+        url: musicPreviewSourceUrl,
+        volume: vol,
+        enabled: true,
+        master: typeof lastSettings.masterVolume === 'number' ? lastSettings.masterVolume : 1,
+        fallbackBuiltin: lastMusicSettings.fallbackBuiltin !== false,
+      });
     }
     markBusy(el);
     clearTimeout(el._timer);
@@ -1356,6 +1500,34 @@
       unmarkBusySoon(el, 500);
     }
   });
+
+  const musicFallbackChk = $('musicFallbackBuiltin');
+  if (musicFallbackChk) {
+    musicFallbackChk.addEventListener('change', async (e) => {
+      const el = e.target;
+      const fallbackBuiltin = !!el.checked;
+      lastMusicSettings = { ...lastMusicSettings, fallbackBuiltin };
+      markBusy(el);
+      try {
+        await API.post('/api/settings', { music: { fallbackBuiltin } });
+        toast(fallbackBuiltin ? 'Musique intégrée activée en secours.' : 'Musique intégrée désactivée en secours.', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        unmarkBusySoon(el, 500);
+      }
+    });
+  }
+  const btnMusicBuiltin = $('btnMusicBuiltin');
+  if (btnMusicBuiltin) {
+    btnMusicBuiltin.addEventListener('click', () => {
+      const ta = $('musicUrl');
+      if (!ta) return;
+      ta.value = 'builtin';
+      updateMusicHint(ta.value);
+      saveMusicUrl(true);
+    });
+  }
 
   // ── Simulateur ────────────────────────────────────────────────────────────
   async function sendSimGift() {

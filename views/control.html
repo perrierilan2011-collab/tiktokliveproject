@@ -6,7 +6,7 @@
   <title>Devine le Logo — Studio de contrôle</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     (function () {
       var file = location.protocol === 'file:';
@@ -15,7 +15,7 @@
     })();
   </script>
 </head>
-<body>
+<body class="studio-body">
   <!-- Barre supérieure -->
   <header class="topbar">
     <a class="brand" href="/">
@@ -26,73 +26,150 @@
       </span>
     </a>
     <div class="top-right">
-      <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">Hors ligne</span></span>
-      <button class="btn ghost" id="copyOverlayBtn" type="button">🔗 Copier le lien overlay</button>
+      <button class="audio-pill off" id="audioPill" type="button" title="Déverrouiller le son">
+        <span class="audio-pill-dot"></span><span id="audioPillText">Activer le son</span>
+      </button>
+      <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">TikTok déconnecté</span></span>
+      <button class="btn ghost hide-sm" id="copyOverlayBtn" type="button">🔗 Copier le lien overlay</button>
       <a class="btn primary" href="/overlay" target="_blank" rel="noopener">▶ Ouvrir l'overlay</a>
     </div>
   </header>
 
-  <main class="wrap">
-    <!-- Bandeau lien overlay -->
-    <div class="link-banner">
-      <div class="lb-ico">📺</div>
-      <div class="lb-txt">
-        <strong>Lien à coller dans TikTok LIVE Studio</strong> — Ajouter une source → <b>Lien</b> → résolution personnalisée <b>1080 × 1920</b>, son activé.
-        <span class="lb-note">(Ou dans OBS : Source navigateur, 1080 × 1920.)</span>
+  <div class="app-shell">
+    <!-- Navigation latérale -->
+    <aside class="sidebar">
+      <nav class="tabs" id="studioTabs" role="tablist" aria-label="Sections du studio">
+        <button class="tab active" data-tab="live" type="button" role="tab" aria-selected="true"><span class="tab-ico">▶</span><span>Direct</span></button>
+        <button class="tab" data-tab="settings" type="button" role="tab" aria-selected="false"><span class="tab-ico">⚙</span><span>Réglages</span></button>
+        <button class="tab" data-tab="audio" type="button" role="tab" aria-selected="false"><span class="tab-ico">🔊</span><span>Audio</span></button>
+        <button class="tab" data-tab="layout" type="button" role="tab" aria-selected="false"><span class="tab-ico">🎨</span><span>Habillage</span></button>
+        <button class="tab" data-tab="tools" type="button" role="tab" aria-selected="false"><span class="tab-ico">🧰</span><span>Outils</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <a href="/audio" target="_blank" rel="noopener" class="side-link">🎧 Page audio seule</a>
+        <a href="/" class="side-link">← Retour à l'accueil</a>
       </div>
-      <div class="lb-url">
-        <input id="overlayUrlInput" readonly />
-        <button class="btn tiny accent" id="copyOverlayBtn2" type="button">Copier</button>
-      </div>
-    </div>
+    </aside>
 
-    <div class="grid">
-      <!-- COLONNE PRINCIPALE -->
-      <div class="col-main">
-
-        <!-- Jeu en direct -->
-        <section class="card live-card">
-          <div class="card-head">
-            <h2>🎮 Jeu en direct</h2>
-            <span class="tag" id="roundTag">Logo #0</span>
+    <!-- Contenu -->
+    <main class="workspace">
+      <!-- DIRECT -->
+      <section class="tab-panel active" data-panel="live">
+        <div class="page-head">
+          <div>
+            <h1>Direct</h1>
+            <p>Pilote le jeu, surveille le chat et lance ton live en un clin d'œil.</p>
           </div>
-          <div class="live-body">
-            <div class="preview-wrap">
-              <div class="preview-card" id="ctrlPreviewCard">
-                <canvas id="ctrlCanvas" width="720" height="720"></canvas>
-                <div class="preview-overlay" id="ctrlLoading"><span class="mini-spinner"></span></div>
-                <div class="preview-overlay" id="ctrlIdle">En attente d'un logo…</div>
-                <div class="preview-overlay dark" id="ctrlPaused">⏸ En pause</div>
-                <div class="preview-badge" id="ctrlRoundBadge">#0</div>
+          <span class="tag" id="roundTag">Logo #0</span>
+        </div>
+
+        <div class="link-banner">
+          <div class="lb-ico">📺</div>
+          <div class="lb-txt">
+            <strong>Lien à coller dans TikTok LIVE Studio</strong>
+            <span>Ajouter une source → <b>Lien</b> → résolution <b>1080 × 1920</b>, son activé. <span class="lb-note">(OBS : Source navigateur 1080 × 1920.)</span></span>
+          </div>
+          <div class="lb-url">
+            <input id="overlayUrlInput" readonly />
+            <button class="btn tiny accent" id="copyOverlayBtn2" type="button">Copier</button>
+          </div>
+        </div>
+
+        <div class="live-grid">
+          <!-- Jeu en direct -->
+          <section class="card live-card">
+            <div class="card-head">
+              <h2>🎮 Jeu en direct</h2>
+              <span class="tag soft" id="phasePill">En attente</span>
+            </div>
+            <div class="live-body">
+              <div class="preview-wrap">
+                <div class="preview-card" id="ctrlPreviewCard">
+                  <canvas id="ctrlCanvas" width="720" height="720"></canvas>
+                  <div class="preview-overlay" id="ctrlLoading"><span class="mini-spinner"></span></div>
+                  <div class="preview-overlay" id="ctrlIdle">En attente d'un logo…</div>
+                  <div class="preview-overlay dark" id="ctrlPaused">⏸ En pause</div>
+                  <div class="preview-badge" id="ctrlRoundBadge">#0</div>
+                </div>
+              </div>
+              <div class="live-info">
+                <div class="answer-box">
+                  <div class="label">Réponse <span>(visible seulement par toi)</span></div>
+                  <div class="answer-name" id="answerName">—</div>
+                  <div class="answer-meta" id="answerMeta"></div>
+                </div>
+                <div class="progress-line">
+                  <div class="bar"><div id="ctrlProgressFill"></div></div>
+                  <span id="ctrlProgressPct">0%</span>
+                </div>
+                <div class="phase-line">
+                  <span class="countdown" id="ctrlCountdown"></span>
+                </div>
+                <div class="winner-line" id="ctrlWinner"></div>
+                <div class="btn-row">
+                  <button class="btn primary big" id="btnNext" type="button">⏭ Nouveau logo</button>
+                  <button class="btn secondary" id="btnReveal" type="button">💡 Révéler</button>
+                  <button class="btn secondary" id="btnPause" type="button">⏸ Pause</button>
+                </div>
               </div>
             </div>
-            <div class="live-info">
-              <div class="answer-box">
-                <div class="label">Réponse <span>(visible seulement par toi)</span></div>
-                <div class="answer-name" id="answerName">—</div>
-                <div class="answer-meta" id="answerMeta"></div>
-              </div>
-              <div class="progress-line">
-                <div class="bar"><div id="ctrlProgressFill"></div></div>
-                <span id="ctrlProgressPct">0%</span>
-              </div>
-              <div class="phase-line">
-                <span class="phase-pill" id="phasePill">En attente</span>
-                <span class="countdown" id="ctrlCountdown"></span>
-              </div>
-              <div class="winner-line" id="ctrlWinner"></div>
-              <div class="btn-row">
-                <button class="btn primary big" id="btnNext" type="button">⏭ Nouveau logo</button>
-                <button class="btn secondary" id="btnReveal" type="button">💡 Révéler</button>
-                <button class="btn secondary" id="btnPause" type="button">⏸ Pause</button>
-              </div>
-            </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- Réglages du jeu -->
+          <!-- Connexion TikTok -->
+          <section class="card">
+            <div class="card-head">
+              <h2>🔌 Connexion TikTok LIVE</h2>
+              <span class="conn-state" id="tkState">Déconnecté</span>
+            </div>
+            <form id="connectForm" class="form" autocomplete="off">
+              <label for="tkUsername">Pseudo TikTok (celui du live)</label>
+              <div class="input-row">
+                <span class="at">@</span>
+                <input id="tkUsername" placeholder="tonpseudo" spellcheck="false" />
+                <button class="btn primary" type="submit" id="btnConnect">Connecter</button>
+              </div>
+              <div class="hint">Lance ton live TikTok, puis connecte-toi : le chat et les cadeaux arrivent automatiquement.</div>
+              <div class="tk-key-box">
+                <label for="tkApiKey">Clé API Euler Stream <span class="tk-free">gratuite</span></label>
+                <input id="tkApiKey" type="password" placeholder="Colle ta clé API gratuite…" spellcheck="false" autocomplete="off" />
+                <div class="hint">TikTok refuse souvent les connexions anonymes (401). Crée ta clé gratuite sur <a href="https://www.eulerstream.com/" target="_blank" rel="noopener">eulerstream.com</a>, colle-la ici puis reconnecte-toi.</div>
+              </div>
+              <details class="advanced">
+                <summary>Options avancées (dépannage)</summary>
+                <label for="tkSessionId">Cookie <code>sessionid</code> (optionnel)</label>
+                <input id="tkSessionId" type="password" placeholder="sessionid…" />
+                <label for="tkTargetIdc">Cookie <code>tt-target-idc</code> (optionnel)</label>
+                <input id="tkTargetIdc" placeholder="ex : useast1a" />
+                <label class="check"><input type="checkbox" id="tkAutoReconnect" checked /> Reconnexion automatique</label>
+                <div class="hint">Ces informations restent sur ton serveur.</div>
+              </details>
+            </form>
+            <div class="btn-row" id="disconnectRow" hidden>
+              <button class="btn danger" id="btnDisconnect" type="button">Déconnecter</button>
+            </div>
+            <div class="error-msg" id="tkError" hidden></div>
+            <div class="stat-grid">
+              <div class="stat"><span class="stat-ico">👀</span><span class="stat-val" id="statViewers">0</span><span class="stat-lbl">Spectateurs</span></div>
+              <div class="stat"><span class="stat-ico">❤️</span><span class="stat-val" id="statLikes">0</span><span class="stat-lbl">Likes</span></div>
+              <div class="stat"><span class="stat-ico">🎁</span><span class="stat-val" id="statGifts">0</span><span class="stat-lbl">Cadeaux</span></div>
+              <div class="stat"><span class="stat-ico">💎</span><span class="stat-val" id="statDiamonds">0</span><span class="stat-lbl">Diamants</span></div>
+              <div class="stat"><span class="stat-ico">🎯</span><span class="stat-val" id="statRounds">0</span><span class="stat-lbl">Logos</span></div>
+              <div class="stat"><span class="stat-ico">✅</span><span class="stat-val" id="statCorrect">0</span><span class="stat-lbl">Trouvés</span></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- RÉGLAGES -->
+      <section class="tab-panel" data-panel="settings">
+        <div class="page-head">
+          <div>
+            <h1>Réglages du jeu</h1>
+            <p>Règle le rythme et la difficulté de tes manches.</p>
+          </div>
+        </div>
         <section class="card">
-          <div class="card-head"><h2>⚙️ Réglages du jeu</h2></div>
+          <div class="card-head"><h2>⚙️ Manches &amp; affichage</h2></div>
           <div class="settings-grid">
             <div class="field">
               <div class="field-head"><label for="setRoundDuration">Durée de révélation</label><span class="val" data-val-for="roundDuration">75 s</span></div>
@@ -107,7 +184,7 @@
             <div class="field">
               <div class="field-head"><label for="setGuessBoardSize">Taille du classement des devineurs</label><span class="val" data-val-for="guessBoardSize">10 devineurs</span></div>
               <input type="range" id="setGuessBoardSize" data-setting="guessBoardSize" min="1" max="10" step="1" />
-              <div class="hint">Nombre de joueurs affichés dans le Top devineurs (sur l'overlay et dans le studio).</div>
+              <div class="hint">Nombre de joueurs affichés dans le Top devineurs (1 à 10).</div>
             </div>
             <div class="field field-wide">
               <div class="field-head"><label for="setStartBlur">Floutage / pixelisation de départ</label><span class="val" data-val-for="startBlur">50 %</span></div>
@@ -135,157 +212,59 @@
             </select>
           </div>
         </section>
+      </section>
 
-        <!-- Éditeur visuel de mise en page -->
-        <section class="card layout-card" id="layoutCard">
-          <div class="card-head">
-            <h2>🎨 Mise en page du live</h2>
-            <span class="tag soft" id="layoutSaveState">Synchronisé</span>
+      <!-- AUDIO -->
+      <section class="tab-panel" data-panel="audio">
+        <div class="page-head">
+          <div>
+            <h1>Audio</h1>
+            <p>Tout le son du live au même endroit : alertes, voix, musique et volumes.</p>
           </div>
-          <div class="hint mb">Glisse directement les blocs dans l'aperçu avec la souris pour les déplacer sur l'overlay. Clique sur un bloc (ou dans la liste) pour le sélectionner, le masquer ou changer sa taille. Tout est enregistré automatiquement.</div>
-          <div class="layout-editor">
-            <div class="layout-frame-wrap">
-              <div class="layout-frame">
-                <iframe id="layoutFrame" src="/overlay?editor=1" title="Éditeur visuel de l'overlay" loading="lazy"></iframe>
-              </div>
-              <div class="layout-frame-note">Aperçu live 1080 × 1920 — glisse les blocs ✋</div>
-            </div>
-            <div class="layout-side">
-              <div class="layout-list" id="layoutBlockList"></div>
-              <div class="layout-selected" id="layoutSelected" hidden>
-                <div class="layout-selected-head">
-                  <strong id="layoutSelName">Bloc</strong>
-                  <span class="layout-pos" id="layoutSelPos">x 0 · y 0</span>
-                </div>
-                <div class="field-head">
-                  <label for="layoutScale">Taille du bloc</label>
-                  <span class="val" id="layoutScaleVal">100 %</span>
-                </div>
-                <input type="range" id="layoutScale" min="0.4" max="2" step="0.05" />
-                <div class="layout-selected-actions">
-                  <button class="btn tiny ghost" id="layoutResetBlock" type="button">↺ Recentrer ce bloc</button>
-                </div>
-              </div>
-              <div class="layout-actions">
-                <button class="btn tiny ghost" id="btnLayoutReset" type="button">↺ Tout réinitialiser</button>
-                <button class="btn tiny accent" id="btnLayoutRefresh" type="button">🔄 Rafraîchir l'aperçu</button>
-              </div>
-            </div>
-          </div>
-        </section>
+        </div>
 
-        <!-- Classements -->
-        <section class="card">
-          <div class="card-head">
-            <h2>🏆 Classements</h2>
-            <button class="btn tiny ghost" id="btnResetAll" type="button">Tout réinitialiser</button>
-          </div>
-          <div class="boards">
-            <div class="board">
-              <div class="board-head">
-                <h3>💎 Top cadeaux</h3>
-                <button class="btn tiny ghost" data-reset="gifts" type="button">Réinitialiser</button>
-              </div>
-              <div class="board-list" id="ctrlGiftBoard"></div>
+        <section class="card audio-center" id="audioCenter">
+          <div class="audio-head">
+            <div class="audio-icon" id="audioIcon">🔈</div>
+            <div class="audio-copy">
+              <h2>Centre audio</h2>
+              <p id="audioStateText">Vérification du moteur audio…</p>
             </div>
-            <div class="board">
-              <div class="board-head">
-                <h3>⭐ Top devineurs</h3>
-                <button class="btn tiny ghost" data-reset="guesses" type="button">Réinitialiser</button>
-              </div>
-              <div class="board-list" id="ctrlGuessBoard"></div>
-            </div>
+            <button class="btn primary" id="btnAudioUnlock" type="button">Activer le son</button>
           </div>
-        </section>
-
-        <!-- Logos personnalisés -->
-        <section class="card">
-          <div class="card-head">
-            <h2>🖼️ Logos personnalisés</h2>
-            <span class="tag soft" id="logoStatsText">…</span>
-          </div>
-          <div class="hint mb">Le tirage est aléatoire et sans répétition. Ajoute tes propres logos (marques, jeux, créateurs, mèmes…) pour un contenu vraiment illimité !</div>
-          <form id="customLogoForm" class="form-grid">
+          <div class="settings-grid audio-grid">
             <div class="field">
-              <label for="clName">Nom du logo *</label>
-              <input id="clName" placeholder="Ex : KFC" maxlength="60" autocomplete="off" />
+              <div class="field-head"><label for="setMasterVolume">Volume général</label><span class="val" data-val-for="masterVolume">85 %</span></div>
+              <input type="range" id="setMasterVolume" data-setting="masterVolume" min="0" max="1" step="0.05" />
+              <div class="hint">Coupe ou baisse tout le son du live d'un seul curseur.</div>
             </div>
             <div class="field">
-              <label for="clAliases">Autres réponses acceptées</label>
-              <input id="clAliases" placeholder="Ex : poulet, colonel (séparées par des virgules)" autocomplete="off" />
+              <div class="field-head"><label for="setAlertsVolume">Volume des alertes &amp; cadeaux</label><span class="val" data-val-for="alertsVolume">100 %</span></div>
+              <input type="range" id="setAlertsVolume" data-setting="alertsVolume" min="0" max="1" step="0.05" />
+              <div class="hint">Sons des cadeaux et fanfare de révélation.</div>
             </div>
             <div class="field">
-              <label for="clFile">Image (fichier)</label>
-              <input id="clFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" />
+              <div class="field-head"><label for="setVoiceVolume">Volume de la voix</label><span class="val" data-val-for="voiceVolume">100 %</span></div>
+              <input type="range" id="setVoiceVolume" data-setting="voiceVolume" min="0" max="1" step="0.05" />
+              <div class="hint">Annonce vocale de la réponse à la révélation.</div>
             </div>
-            <div class="field">
-              <label for="clUrl">…ou URL de l'image</label>
-              <input id="clUrl" placeholder="https://…" autocomplete="off" />
-            </div>
-            <div class="field field-btn">
-              <button class="btn primary" type="submit" id="btnAddLogo">➕ Ajouter au tirage</button>
-            </div>
-          </form>
-          <div class="custom-list" id="customLogoList"></div>
-        </section>
-      </div>
-
-      <!-- COLONNE LATÉRALE -->
-      <div class="col-side">
-
-        <!-- Connexion TikTok -->
-        <section class="card">
-          <div class="card-head">
-            <h2>🔌 Connexion TikTok LIVE</h2>
-            <span class="conn-state" id="tkState">Déconnecté</span>
           </div>
-          <form id="connectForm" class="form" autocomplete="off">
-            <label for="tkUsername">Pseudo TikTok (celui du live)</label>
-            <div class="input-row">
-              <span class="at">@</span>
-              <input id="tkUsername" placeholder="tonpseudo" spellcheck="false" />
-              <button class="btn primary" type="submit" id="btnConnect">Connecter</button>
-            </div>
-            <div class="hint">Lance ton live TikTok, puis connecte-toi : le chat et les cadeaux arrivent automatiquement dans le jeu.</div>
-            <div class="tk-key-box">
-              <label for="tkApiKey">Clé API Euler Stream <span class="tk-free">gratuite</span></label>
-              <input id="tkApiKey" type="password" placeholder="Colle ta clé API gratuite…" spellcheck="false" autocomplete="off" />
-              <div class="hint">
-                TikTok refuse souvent les connexions anonymes (erreur 401 « Anonymous access »), surtout depuis Vercel.
-                Crée ta clé gratuite sur <a href="https://www.eulerstream.com/" target="_blank" rel="noopener">eulerstream.com</a>, colle-la ici puis reconnecte-toi. Elle est enregistrée sur ton serveur.
-              </div>
-            </div>
-            <details class="advanced">
-              <summary>Options avancées (dépannage)</summary>
-              <label for="tkSessionId">Cookie <code>sessionid</code> (optionnel)</label>
-              <input id="tkSessionId" type="password" placeholder="sessionid…" />
-              <label for="tkTargetIdc">Cookie <code>tt-target-idc</code> (optionnel)</label>
-              <input id="tkTargetIdc" placeholder="ex : useast1a" />
-              <label class="check"><input type="checkbox" id="tkAutoReconnect" checked /> Reconnexion automatique</label>
-              <div class="hint">Ces informations restent sur ton serveur. Utile si ton live est privé ou limité par TikTok.</div>
-            </details>
-          </form>
-          <div class="btn-row" id="disconnectRow" hidden>
-            <button class="btn danger" id="btnDisconnect" type="button">Déconnecter</button>
+          <div class="audio-actions">
+            <button class="btn secondary" id="btnAudioTest" type="button">▶ Tester une alerte</button>
+            <button class="btn secondary" id="btnAudioVoiceTest" type="button">🗣 Tester la voix</button>
+            <button class="btn secondary" id="btnAudioMelody" type="button">🎵 Mélodie de test</button>
           </div>
-          <div class="error-msg" id="tkError" hidden></div>
-          <div class="stat-grid">
-            <div class="stat"><span class="stat-ico">👀</span><span class="stat-val" id="statViewers">0</span><span class="stat-lbl">Spectateurs</span></div>
-            <div class="stat"><span class="stat-ico">❤️</span><span class="stat-val" id="statLikes">0</span><span class="stat-lbl">Likes</span></div>
-            <div class="stat"><span class="stat-ico">🎁</span><span class="stat-val" id="statGifts">0</span><span class="stat-lbl">Cadeaux</span></div>
-            <div class="stat"><span class="stat-ico">💎</span><span class="stat-val" id="statDiamonds">0</span><span class="stat-lbl">Diamants</span></div>
-            <div class="stat"><span class="stat-ico">🎯</span><span class="stat-val" id="statRounds">0</span><span class="stat-lbl">Logos</span></div>
-            <div class="stat"><span class="stat-ico">✅</span><span class="stat-val" id="statCorrect">0</span><span class="stat-lbl">Trouvés</span></div>
+          <div class="audio-note">
+            <b>💡 Pour garder le son dans le live sans l'entendre sur ton PC :</b>
+            le son est produit par la page <b>overlay</b> (ou la <a href="/audio" target="_blank" rel="noopener">page audio seule</a>). Dans OBS, active <b>« Contrôler l'audio via OBS »</b> sur la source navigateur puis coupe le monitoring. Si tu coupes le son système de Windows, TikTok LIVE Studio peut aussi le couper : capture plutôt la source navigateur / l'audio de l'application, ou utilise la page audio seule comme seconde source.
+            <br /><b>🎧 Astuce double source :</b> si tu captures le son via la page audio seule, ajoute <code>?mute=1</code> à l'URL de ton overlay (ex. <code>/overlay?mute=1</code>) pour éviter que le son soit joué deux fois.
+            <br /><b>🔓 Si le son ne démarre pas :</b> clique sur <b>« Activer le son »</b> ici ou sur le bouton équivalent dans l'overlay (les navigateurs bloquent la lecture automatique sans clic). Dans OBS, un clic droit sur la source → <b>Interact</b> permet de cliquer sur ce bouton directement dans l'overlay.
           </div>
         </section>
 
         <!-- Sons & alertes -->
         <section class="card">
-          <div class="card-head"><h2>🔊 Sons &amp; alertes cadeaux</h2></div>
-          <div class="field">
-            <div class="field-head"><label for="setMasterVolume">Volume des alertes &amp; sons</label><span class="val" data-val-for="masterVolume">85 %</span></div>
-            <input type="range" id="setMasterVolume" data-setting="masterVolume" min="0" max="1" step="0.05" />
-          </div>
+          <div class="card-head"><h2>🔔 Sons des cadeaux &amp; révélation</h2></div>
           <div class="hint mb">Chaque palier de cadeau déclenche une alerte + un son. Par défaut, les sons sont synthétisés (aucun fichier requis). Colle un lien <b>MyInstant</b> (page ou .mp3) ou importe ton propre fichier audio.</div>
           <div class="sound-rows">
             <div class="sound-row" data-target="tier0" data-kind="gift" data-tier="0">
@@ -363,15 +342,17 @@
 
         <!-- Musique de fond -->
         <section class="card" id="musicCard">
-          <div class="card-head"><h2>🎵 Musique de fond (playlist)</h2></div>
+          <div class="card-head">
+            <h2>🎵 Musique de fond</h2>
+            <button class="btn tiny accent" id="btnMusicBuiltin" type="button">✨ Utiliser la musique intégrée</button>
+          </div>
           <div class="hint mb">
-            Colle un lien de <b>playlist YouTube</b> / <b>YouTube Music</b> (ou une vidéo YouTube), une <b>playlist Deezer</b> (ou un titre / album Deezer) : la musique est lue en boucle dans l'overlay, avec le volume réglable en direct. Les titres Deezer sont lus <b>en entier</b> (via YouTube, extrait 30 s seulement en secours). Tu peux passer à la <b>musique suivante</b> à tout moment.
-            Tu peux aussi coller un ou plusieurs <b>liens audio directs</b> (.mp3, .wav, flux radio…), un par ligne.
+            Colle une playlist <b>YouTube / YouTube Music</b>, une playlist ou un titre <b>Deezer</b> (titres complets via YouTube), ou des <b>liens audio directs</b> (.mp3…). Sans lien, la <b>musique intégrée</b> fonctionne hors ligne. Si un lien échoue, la musique intégrée prend le relais automatiquement.
           </div>
           <div class="field">
             <label for="musicUrl">Lien de la playlist</label>
-            <textarea id="musicUrl" rows="2" placeholder="https://www.youtube.com/playlist?list=... ou https://www.deezer.com/fr/playlist/..." spellcheck="false" autocomplete="off"></textarea>
-            <div class="hint" id="musicUrlHint">Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer (titres complets via YouTube), ou liens audio directs. Spotify, Apple Music, SoundCloud et Tidal ne sont pas lus directement.</div>
+            <textarea id="musicUrl" rows="2" placeholder="https://www.youtube.com/playlist?list=... ou https://www.deezer.com/fr/playlist/... (ou « builtin »)" spellcheck="false" autocomplete="off"></textarea>
+            <div class="hint" id="musicUrlHint">Formats acceptés : playlist YouTube / YouTube Music, playlist ou titre Deezer, liens audio directs, ou « builtin » pour la musique intégrée.</div>
           </div>
           <div class="music-controls">
             <div class="field">
@@ -379,6 +360,7 @@
               <input type="range" id="musicVolume" min="0" max="1" step="0.01" />
             </div>
             <label class="check music-check"><input type="checkbox" id="musicEnabled" /> <span>Activer la musique dans l'overlay</span></label>
+            <label class="check music-check"><input type="checkbox" id="musicFallbackBuiltin" checked /> <span>Musique intégrée en secours si le lien échoue</span></label>
           </div>
           <div class="field music-gift-field">
             <div class="field-head"><label for="musicRequestDiamonds">🎁 Cadeau pour choisir la musique (pièces)</label></div>
@@ -396,55 +378,162 @@
           <div class="sound-status" id="musicPickStatus" hidden></div>
           <div class="music-preview" id="musicPreview" hidden></div>
         </section>
+      </section>
+
+      <!-- HABILLAGE -->
+      <section class="tab-panel" data-panel="layout">
+        <section class="card layout-card" id="layoutCard">
+          <div class="page-head compact">
+            <div>
+              <h1>Habillage du live</h1>
+              <p>Glisse les blocs dans l'aperçu pour les déplacer, clique pour les masquer ou changer leur taille.</p>
+            </div>
+            <span class="tag soft" id="layoutSaveState">Synchronisé</span>
+          </div>
+          <div class="layout-editor">
+            <div class="layout-frame-wrap">
+              <div class="layout-frame">
+                <iframe id="layoutFrame" src="/overlay?editor=1" title="Éditeur visuel de l'overlay"></iframe>
+              </div>
+              <div class="layout-frame-note">Aperçu live 1080 × 1920 — glisse les blocs ✋</div>
+            </div>
+            <div class="layout-side">
+              <div class="layout-list" id="layoutBlockList"></div>
+              <div class="layout-selected" id="layoutSelected" hidden>
+                <div class="layout-selected-head">
+                  <strong id="layoutSelName">Bloc</strong>
+                  <span class="layout-pos" id="layoutSelPos">x 0 · y 0</span>
+                </div>
+                <div class="field-head">
+                  <label for="layoutScale">Taille du bloc</label>
+                  <span class="val" id="layoutScaleVal">100 %</span>
+                </div>
+                <input type="range" id="layoutScale" min="0.4" max="2" step="0.05" />
+                <div class="layout-selected-actions">
+                  <button class="btn tiny ghost" id="layoutResetBlock" type="button">↺ Recentrer ce bloc</button>
+                </div>
+              </div>
+              <div class="layout-actions">
+                <button class="btn tiny ghost" id="btnLayoutReset" type="button">↺ Tout réinitialiser</button>
+                <button class="btn tiny accent" id="btnLayoutRefresh" type="button">🔄 Rafraîchir l'aperçu</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- OUTILS -->
+      <section class="tab-panel" data-panel="tools">
+        <div class="page-head">
+          <div>
+            <h1>Outils</h1>
+            <p>Teste, personnalise et gère ton contenu sans être en live.</p>
+          </div>
+        </div>
 
         <!-- Simulateur -->
         <section class="card">
-          <div class="card-head"><h2>🧪 Tester sans être en live</h2></div>
-          <div class="hint mb">Envoie de faux cadeaux et de faux messages pour vérifier l'overlay, les sons et les classements avant ton live. Pour tester le choix de la musique : envoie un cadeau d'au moins le nombre de pièces configuré, puis un message avec un nom de musique (ex. : Daft Punk Get Lucky).</div>
-
-          <div class="sim-block">
-            <h3>🎁 Cadeau de test</h3>
-            <div class="sim-presets">
-              <button class="chip" data-gift="Rose" data-diamonds="5" data-count="1" type="button">🌹 Petit · 5 💎</button>
-              <button class="chip" data-gift="Parfum" data-diamonds="25" data-count="1" type="button">✨ Moyen · 25 💎</button>
-              <button class="chip" data-gift="Fire" data-diamonds="150" data-count="1" type="button">🔥 Gros · 150 💎</button>
-              <button class="chip" data-gift="Galaxy" data-diamonds="500" data-count="1" type="button">👑 Légendaire · 500 💎</button>
+          <div class="card-head"><h2>🧪 Simulateur</h2></div>
+          <div class="hint mb">Envoie de faux cadeaux et de faux messages pour vérifier l'overlay, les sons et les classements. Pour tester le choix de la musique : envoie un cadeau d'au moins le nombre de pièces configuré, puis un message avec un nom de musique (ex. : Daft Punk Get Lucky).</div>
+          <div class="sim-grid">
+            <div class="sim-block">
+              <h3>🎁 Cadeau de test</h3>
+              <div class="sim-presets">
+                <button class="chip" data-gift="Rose" data-diamonds="5" data-count="1" type="button">🌹 Petit · 5 💎</button>
+                <button class="chip" data-gift="Parfum" data-diamonds="25" data-count="1" type="button">✨ Moyen · 25 💎</button>
+                <button class="chip" data-gift="Fire" data-diamonds="150" data-count="1" type="button">🔥 Gros · 150 💎</button>
+                <button class="chip" data-gift="Galaxy" data-diamonds="500" data-count="1" type="button">👑 Légendaire · 500 💎</button>
+              </div>
+              <form id="simGiftForm" class="sim-form">
+                <input id="simGiftUser" placeholder="Pseudo" value="Testeur" />
+                <input id="simGiftName" placeholder="Cadeau" value="Rose" />
+                <input id="simGiftDiamonds" type="number" min="0" value="5" title="Diamants" />
+                <input id="simGiftCount" type="number" min="1" value="1" title="Quantité" />
+                <button class="btn secondary" type="submit">Envoyer</button>
+              </form>
             </div>
-            <form id="simGiftForm" class="sim-form">
-              <input id="simGiftUser" placeholder="Pseudo" value="Testeur" />
-              <input id="simGiftName" placeholder="Cadeau" value="Rose" />
-              <input id="simGiftDiamonds" type="number" min="0" value="5" title="Diamants" />
-              <input id="simGiftCount" type="number" min="1" value="1" title="Quantité" />
-              <button class="btn secondary" type="submit">Envoyer</button>
-            </form>
+            <div class="sim-block">
+              <h3>💬 Message de test</h3>
+              <form id="simChatForm" class="sim-form">
+                <input id="simChatUser" placeholder="Pseudo" value="Testeur" />
+                <input id="simChatMessage" placeholder="Message (ex : netflix)" />
+                <button class="btn secondary" type="submit">Envoyer</button>
+              </form>
+              <button class="btn tiny accent mt8" id="btnSimCorrect" type="button">✅ Envoyer la bonne réponse</button>
+            </div>
           </div>
+        </section>
 
-          <div class="sim-block">
-            <h3>💬 Message de test</h3>
-            <form id="simChatForm" class="sim-form">
-              <input id="simChatUser" placeholder="Pseudo" value="Testeur" />
-              <input id="simChatMessage" placeholder="Message (ex : netflix)" />
-              <button class="btn secondary" type="submit">Envoyer</button>
-            </form>
-            <button class="btn tiny accent mt8" id="btnSimCorrect" type="button">✅ Envoyer la bonne réponse</button>
+        <!-- Classements -->
+        <section class="card">
+          <div class="card-head">
+            <h2>🏆 Classements</h2>
+            <button class="btn tiny ghost" id="btnResetAll" type="button">Tout réinitialiser</button>
           </div>
+          <div class="boards">
+            <div class="board">
+              <div class="board-head">
+                <h3>💎 Top cadeaux</h3>
+                <button class="btn tiny ghost" data-reset="gifts" type="button">Réinitialiser</button>
+              </div>
+              <div class="board-list" id="ctrlGiftBoard"></div>
+            </div>
+            <div class="board">
+              <div class="board-head">
+                <h3>⭐ Top devineurs</h3>
+                <button class="btn tiny ghost" data-reset="guesses" type="button">Réinitialiser</button>
+              </div>
+              <div class="board-list" id="ctrlGuessBoard"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Logos personnalisés -->
+        <section class="card">
+          <div class="card-head">
+            <h2>🖼️ Logos personnalisés</h2>
+            <span class="tag soft" id="logoStatsText">…</span>
+          </div>
+          <div class="hint mb">Le tirage est aléatoire et sans répétition. Ajoute tes propres logos (marques, jeux, créateurs, mèmes…) pour un contenu vraiment illimité !</div>
+          <form id="customLogoForm" class="form-grid">
+            <div class="field">
+              <label for="clName">Nom du logo *</label>
+              <input id="clName" placeholder="Ex : KFC" maxlength="60" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="clAliases">Autres réponses acceptées</label>
+              <input id="clAliases" placeholder="Ex : poulet, colonel (séparées par des virgules)" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="clFile">Image (fichier)</label>
+              <input id="clFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" />
+            </div>
+            <div class="field">
+              <label for="clUrl">…ou URL de l'image</label>
+              <input id="clUrl" placeholder="https://…" autocomplete="off" />
+            </div>
+            <div class="field field-btn">
+              <button class="btn primary" type="submit" id="btnAddLogo">➕ Ajouter au tirage</button>
+            </div>
+          </form>
+          <div class="custom-list" id="customLogoList"></div>
         </section>
 
         <!-- Guide -->
         <section class="card guide-card">
           <div class="card-head"><h2>🚀 Lancer ton live en 3 étapes</h2></div>
           <ol class="steps">
-            <li><b>Connecte ton pseudo TikTok</b> ci-dessus, une fois ton live lancé.</li>
-            <li><b>Copie le lien overlay</b> et colle-le dans TikTok LIVE Studio : Ajouter une source → <b>Lien</b> → résolution personnalisée <b>1080 × 1920</b> → son activé. (Ou OBS → Source navigateur.)</li>
+            <li><b>Connecte ton pseudo TikTok</b> dans l'onglet Direct, une fois ton live lancé.</li>
+            <li><b>Copie le lien overlay</b> et colle-le dans TikTok LIVE Studio : Ajouter une source → <b>Lien</b> → résolution <b>1080 × 1920</b> → son activé. (Ou OBS → Source navigateur.)</li>
             <li><b>C'est parti !</b> Les viewers devinent dans le chat, les cadeaux déclenchent les alertes sons et le premier à trouver est annoncé à la révélation.</li>
           </ol>
           <div class="hint">ℹ️ TikTok LIVE Studio exige un lien <b>HTTPS</b> : déploie le projet sur <b>Vercel</b> (ou tout hébergement HTTPS équivalent) pour l'utiliser depuis un autre PC.</div>
         </section>
-      </div>
-    </div>
+      </section>
+    </main>
+  </div>
 
-    <footer class="foot">Devine le Logo LIVE • Fait pour TikTok LIVE Studio &amp; OBS • Les logos appartiennent à leurs propriétaires respectifs.</footer>
-  </main>
+  <footer class="foot">Devine le Logo LIVE • Fait pour TikTok LIVE Studio &amp; OBS • Les logos appartiennent à leurs propriétaires respectifs.</footer>
 
   <div class="toasts" id="toasts"></div>
 

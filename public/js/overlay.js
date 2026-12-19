@@ -44,9 +44,14 @@
   const musicPerk = $('musicPerk');
   const musicPickBanner = $('musicPickBanner');
   const musicNotice = $('musicNotice');
+  const soundPill = $('soundPill');
+  const soundPillText = $('soundPillText');
+  const soundPillIco = $('soundPillIco');
 
   // ── Mise en page personnalisée + mode éditeur (iframe du studio) ──────────
   const EDITOR = new URLSearchParams(location.search).get('editor') === '1';
+  // ?mute=1 : overlay silencieux (utile quand le son est capturé séparément via /audio).
+  const MUTE_AUDIO = new URLSearchParams(location.search).get('mute') === '1';
   const BLOCK_DEFS = [
     { id: 'header', label: 'En-tête LIVE / manche' },
     { id: 'title', label: 'Titre du jeu' },
@@ -268,7 +273,7 @@
 
   // ── Musique de fond (playlist) ────────────────────────────────────────────
   // Désactivée dans l'iframe d'édition du studio pour éviter un double son.
-  const musicPlayer = (!EDITOR && window.LiveMusic)
+  const musicPlayer = (!EDITOR && !MUTE_AUDIO && window.LiveMusic)
     ? new window.LiveMusic.Player({ container: $('musicLayer') })
     : null;
   // Choix de musique des viewers (cadeau >= seuil) : déduplication par id.
@@ -337,54 +342,19 @@
   }
 
   // ── Annonce vocale de la réponse à la révélation ──────────────────────────
-  let frenchVoice = null;
   let revealCelebratedKey = null;
 
-  function pickFrenchVoice() {
-    try {
-      const voices = window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function'
-        ? window.speechSynthesis.getVoices()
-        : [];
-      if (!voices || !voices.length) return null;
-      return voices.find(v => /^fr[-_]FR$/i.test(v.lang || ''))
-        || voices.find(v => /^fr[-_]/i.test(v.lang || ''))
-        || voices.find(v => /^fr/i.test(v.lang || ''))
-        || null;
-    } catch { return null; }
-  }
-
-  function initSpeechVoices() {
-    if (!window.speechSynthesis) return;
-    frenchVoice = pickFrenchVoice();
-    try {
-      if (typeof window.speechSynthesis.addEventListener === 'function') {
-        window.speechSynthesis.addEventListener('voiceschanged', () => { frenchVoice = pickFrenchVoice(); });
-      }
-    } catch { /* ignore */ }
-  }
-
   function speakReveal(answerName) {
-    if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') return false;
+    if (MUTE_AUDIO) return false;
     const name = String(answerName || '').trim();
     if (!name) return false;
-    const master = state && state.sounds && typeof state.sounds.master === 'number'
-      ? state.sounds.master
-      : (state && state.settings && typeof state.settings.masterVolume === 'number' ? state.settings.masterVolume : 0.85);
-    if (!(master > 0)) return false;
+    const settings = (state && state.settings) || {};
+    const master = typeof settings.masterVolume === 'number' ? settings.masterVolume : 0.85;
+    const voice = typeof settings.voiceVolume === 'number' ? settings.voiceVolume : 1;
+    if (!(master > 0) || !(voice > 0)) return false;
+    if (!window.LiveAudio || typeof window.LiveAudio.speak !== 'function') return false;
     const speakNow = () => {
-      try {
-        const synth = window.speechSynthesis;
-        if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') return;
-        const utterance = new window.SpeechSynthesisUtterance(`La réponse était : ${name}.`);
-        const voice = frenchVoice || pickFrenchVoice();
-        utterance.lang = (voice && voice.lang) || 'fr-FR';
-        if (voice) utterance.voice = voice;
-        utterance.volume = Math.max(0, Math.min(1, master));
-        utterance.rate = 0.98;
-        utterance.pitch = 1.04;
-        try { synth.cancel(); } catch { /* ignore */ }
-        synth.speak(utterance);
-      } catch { /* ignore */ }
+      try { window.LiveAudio.speak(`La réponse était : ${name}.`); } catch { /* ignore */ }
     };
     // Laisse la fanfare de victoire démarrer, puis annonce clairement la réponse.
     try { setTimeout(speakNow, 550); } catch { speakNow(); }
@@ -398,7 +368,7 @@
     const key = (st.round || 0) + ':' + (cur.id || '');
     if (revealCelebratedKey === key) return;
     revealCelebratedKey = key;
-    if (window.LiveAudio) {
+    if (window.LiveAudio && !MUTE_AUDIO) {
       window.LiveAudio.unlock();
       if (st.sounds) window.LiveAudio.play('win', 0, st.sounds);
     }
@@ -528,7 +498,20 @@
 
     stage.classList.toggle('bg-transparent', st.settings.background === 'transparent');
     stage.classList.toggle('bg-gradient', st.settings.background !== 'transparent');
-    if (musicPlayer) musicPlayer.apply((st.settings && st.settings.music) || {});
+    const mixSettings = st.settings || {};
+    if (window.LiveAudio) {
+      window.LiveAudio.setMix({
+        master: typeof mixSettings.masterVolume === 'number' ? mixSettings.masterVolume : 0.85,
+        alerts: typeof mixSettings.alertsVolume === 'number' ? mixSettings.alertsVolume : 1,
+        voice: typeof mixSettings.voiceVolume === 'number' ? mixSettings.voiceVolume : 1,
+      });
+    }
+    if (musicPlayer) {
+      musicPlayer.apply({
+        ...((st.settings && st.settings.music) || {}),
+        master: typeof mixSettings.masterVolume === 'number' ? mixSettings.masterVolume : 1,
+      });
+    }
     renderMusicPerk(st);
 
     $('roundNum').textContent = '#' + (st.round || 0);
@@ -801,7 +784,7 @@
     giftAlerts.appendChild(el);
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
 
-    if (state) window.LiveAudio.play('gift', tier, state.sounds);
+    if (state && !MUTE_AUDIO) window.LiveAudio.play('gift', tier, state.sounds);
     if (tier >= 3) {
       screenFlash.classList.remove('flash');
       void screenFlash.offsetWidth;
@@ -1098,12 +1081,51 @@
     if (!pollActive && Date.now() - lastStateAt > 2500) startPolling();
   }, 1500);
 
+  // Bouton « Activer le son » : les navigateurs bloquent l'autoplay sans geste.
+  // Un clic déverrouille l'AudioContext, la musique et les alertes.
+  function initSoundPill() {
+    if (EDITOR || MUTE_AUDIO || !soundPill || !window.LiveAudio) {
+      if (soundPill) soundPill.hidden = true;
+      return;
+    }
+    const render = (s) => {
+      const st = s || (window.LiveAudio.getState && window.LiveAudio.getState());
+      if (!st) return;
+      if (st.unlocked) {
+        soundPill.hidden = true;
+        soundPill.classList.add('on');
+      } else {
+        soundPill.hidden = false;
+        soundPill.classList.remove('on');
+        if (soundPillIco) soundPillIco.textContent = st.supported === false ? '🔇' : '🔊';
+        if (soundPillText) soundPillText.textContent = st.supported === false ? 'Son indisponible' : 'Activer le son';
+      }
+    };
+    window.LiveAudio.onChange(render);
+    soundPill.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.LiveAudio.unlock();
+      // Relance la musique si elle attendait un geste utilisateur.
+      try {
+        if (musicPlayer && state && state.settings) {
+          const s = state.settings;
+          musicPlayer.apply({
+            ...(s.music || {}),
+            master: typeof s.masterVolume === 'number' ? s.masterVolume : 1,
+          });
+        }
+      } catch { /* ignore */ }
+    });
+  }
+
   // Vérifie le serveur au chargement (bannière d'aide si besoin).
   if (window.ServerCheck) window.ServerCheck.verify();
+  initSoundPill();
 
   // Démarre le polling immédiatement (rapide sur Vercel), puis le WebSocket
   // prend le relais dès qu'il fonctionne (local / Render / Docker).
-  initSpeechVoices();
+
   startPolling();
   initRealtime();
 })();

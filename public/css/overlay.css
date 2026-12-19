@@ -17,6 +17,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 
 html, body {
   width: 100%;
@@ -573,6 +574,36 @@ html, body {
   background: rgba(0, 0, 0, 0.72); color: #ffd43b; font-weight: 700; font-size: 20px;
   border: 1px solid rgba(255, 255, 255, 0.18); z-index: 30;
 }
+
+/* Pilule « Activer le son » : visible tant que le navigateur n'a pas autorisé l'audio. */
+.sound-pill {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex; align-items: center; gap: 10px;
+  height: 54px;
+  padding: 0 22px 0 16px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 212, 59, 0.65);
+  background: rgba(24, 14, 4, 0.92);
+  color: #ffe9a6;
+  font-family: var(--font-body);
+  font-size: 23px; font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 28px rgba(255, 212, 59, 0.25);
+  animation: soundPillPulse 1.5s ease-in-out infinite alternate;
+  pointer-events: auto;
+}
+.sound-pill:hover { border-color: #ffd43b; }
+.sound-pill-ico { font-size: 25px; line-height: 1; }
+.sound-pill.on { display: none !important; }
+@keyframes soundPillPulse {
+  from { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 212, 59, 0.18); }
+  to { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 38px rgba(255, 212, 59, 0.45); }
+}
+body.editor-mode .sound-pill { display: none !important; }
 
 /* Ajustements si le panneau cadeaux est masque */
 .bottom.hide-gift .gift-panel { display: none; }
