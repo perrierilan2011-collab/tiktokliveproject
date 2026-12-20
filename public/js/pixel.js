@@ -6,6 +6,17 @@
   'use strict';
 
   const BASE_SIZE = 720;
+  // Doit rester identique à REVEAL_CURVE dans lib/pixel.js : dé-pixelisation
+  // rapide au début, ralentie sur la fin pour laisser le chat répondre.
+  const REVEAL_CURVE = 2.2;
+
+  function blockAtProgress(startBlock, progress) {
+    const start = Math.max(1, Number(startBlock) || 1);
+    const p = Math.min(1, Math.max(0, Number(progress) || 0));
+    if (p <= 0) return start;
+    if (p >= 1) return 1;
+    return Math.max(1, 1 + Math.round((start - 1) * Math.pow(1 - p, REVEAL_CURVE)));
+  }
 
   class PixelRenderer {
     constructor(canvas) {
@@ -103,5 +114,7 @@
   }
 
   PixelRenderer.BASE_SIZE = BASE_SIZE;
+  PixelRenderer.REVEAL_CURVE = REVEAL_CURVE;
+  PixelRenderer.blockAtProgress = blockAtProgress;
   window.PixelRenderer = PixelRenderer;
 })();

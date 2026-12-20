@@ -65,7 +65,7 @@
     const pct = Math.round(p * 100);
     // Tailles exprimées sur la base 720 px du PixelRenderer.
     const start = 50;
-    const block = Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
+    const block = window.PixelRenderer.blockAtProgress(start, p);
     renderer.draw(block);
     if (bar) bar.style.width = pct + '%';
     if (hint && hint.textContent !== hintText) hint.textContent = hintText;
@@ -108,7 +108,7 @@
 
       const p = t < T_FULL ? Math.min(1, t / T_FULL) : 1;
       const pct = Math.round(p * 100);
-      const block = Math.max(1, 1 + Math.round(49 * (1 - p)));
+      const block = window.PixelRenderer.blockAtProgress(50, p);
       if (block !== lastBlock) {
         renderer.draw(block);
         lastBlock = block;

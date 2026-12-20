@@ -762,7 +762,7 @@
     const start = Number.isFinite(Number(c.startBlock))
       ? Math.max(1, Number(c.startBlock))
       : 1 + Math.round(179 * (Math.max(0, Math.min(100, Number(c.startBlur) || 0)) / 100));
-    return Math.max(1, 1 + Math.round((start - 1) * (1 - p)));
+    return window.PixelRenderer.blockAtProgress(start, p);
   }
 
   function applyLiveProgress(force) {
