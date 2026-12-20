@@ -1607,6 +1607,20 @@
   }
 
   function init() {
+    // Jeton passé dans l'URL (/cloud?token=...) : on le mémorise pour la session,
+    // on le retire immédiatement de la barre d'adresse (historique, referrer) et
+    // le premier appel API pose le cookie HttpOnly côté serveur.
+    try {
+      const url = new URL(location.href);
+      const token = (url.searchParams.get('token') || '').trim();
+      if (token) {
+        url.searchParams.delete('token');
+        const clean = url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash;
+        try { history.replaceState(null, '', clean); } catch { /* ignore */ }
+        state.token = token;
+        safeSessionSet(TOKEN_KEY, token);
+      }
+    } catch { /* URL invalide */ }
     bindEvents();
     initVolume();
     renderConnection();

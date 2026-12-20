@@ -2,6 +2,11 @@ node_modules
 data
 .git
 .gitignore
+.env
+.env.*
+.vercel
+deploy
+scripts
 *.log
 .DS_Store
 Thumbs.db

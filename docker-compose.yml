@@ -1,0 +1,55 @@
+# TikTok Live Cloud — pile Docker complète (serveur Node + FFmpeg + SQLite).
+#
+# Démarrage :
+#   cp .env.example .env        # renseigne CLOUD_ADMIN_TOKEN et CLOUD_SECRET
+#   docker compose up -d --build
+# Accès local / tunnel SSH : http://127.0.0.1:3000/cloud
+#
+# Avec un domaine pointé sur le VPS et les ports 80/443 ouverts (Caddy + HTTPS) :
+#   renseigne TIKTOK_DOMAIN=live.example.com dans .env
+#   docker compose --profile https up -d --build
+#
+# Pour exposer directement le port 3000 sans Caddy (déconseillé sans HTTPS) :
+#   mets CLOUD_BIND=0.0.0.0 dans .env et ouvre le port 3000 dans Oracle Cloud.
+
+services:
+  app:
+    build: .
+    image: tiktok-live-cloud:latest
+    container_name: tiktok-live-cloud
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATA_DIR: /app/data
+    ports:
+      - "${CLOUD_BIND:-127.0.0.1}:${CLOUD_PORT:-3000}:3000"
+    volumes:
+      - tiktok-live-cloud-data:/app/data
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: tiktok-live-cloud-caddy
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TIKTOK_DOMAIN: ${TIKTOK_DOMAIN:?Definis TIKTOK_DOMAIN dans .env}
+      TIKTOK_UPSTREAM: app:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  tiktok-live-cloud-data:
+  caddy_data:
+  caddy_config:

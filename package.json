@@ -6,10 +6,14 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "vps:doctor": "node scripts/oracle.js doctor",
+    "vps:secrets": "node scripts/oracle.js secrets",
+    "vps:deploy": "node scripts/oracle.js deploy",
+    "vps:status": "node scripts/oracle.js status"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.13.0"
   },
   "keywords": [
     "tiktok",

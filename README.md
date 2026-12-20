@@ -10,6 +10,7 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 
 ## ✨ Fonctionnalités
 
+- **TikTok Live Cloud (VPS Oracle 24/7)** : page `/cloud` pour diffuser en boucle tes vidéos vers TikTok LIVE via **FFmpeg** côté serveur (sans PC allumé), avec bibliothèque vidéo (normalisation H.264/AAC 1080×1920), playlist avec coupes et fondus, soundboard mixé dans le flux, identifiants TikTok chiffrés (AES-256-GCM, jamais renvoyés au navigateur), sessions SQLite, redémarrage automatique de FFmpeg et authentification admin par jeton. Installation clé en main sur **Oracle Cloud ARM64** : `deploy/install-oracle.sh`, service **systemd**, Caddy HTTPS optionnel et assistant `npm run vps:deploy`. Voir [TikTok Live Cloud sur VPS Oracle](#-tiktok-live-cloud-sur-vps-oracle-arm64).
 - **Chat TikTok LIVE connecté** : le serveur se connecte au live de ton pseudo (`tiktok-live-connector`) et lit les messages en temps réel. Les bonnes réponses sont détectées automatiquement (majuscules, accents, ponctuation, alias, réponses alternatives et **petites fautes de frappe** acceptés : une lettre oubliée/en trop, inversion ou erreur de lettre ne bloque plus la réponse).
 - **Dé-pixelisation progressive** : le logo démarre plus ou moins pixelisé selon un **pourcentage de floutage initial (0–100 %)** puis devient net petit à petit. La dé-pixelisation est **rapide au début** (le logo devient identifiable vite) puis **ralentit sur la fin** pour laisser aux spectateurs le temps d'écrire leur réponse dans le chat et qu'elle soit bien détectée. À 50 % le logo démarre en grille ~8×8 ; à 100 % en grille **4×4** (très très pixelisé, quasi impossible à deviner). Durée, floutage de départ, délai entre les logos et enchaînement automatique sont réglages dans le studio (avec raccourcis 25 / 50 / 75 / 100 %).
 - **Recherche jusqu'au bout, premier trouveur à la révélation** : quand un viewer trouve le logo, **le logo n'est pas révélé** et les autres viewers continuent de chercher jusqu'à la fin du chrono. Le premier à avoir trouvé est mémorisé et affiché à la révélation (avec la réponse) ; le moteur annonce aussi la réponse **à voix haute en français** sur l'overlay (`speechSynthesis`). Chaque joueur marque ses points une seule fois par manche (plus la réponse est rapide, plus elle rapporte).
@@ -30,7 +31,7 @@ Interface, messages et documentation en français. Les sons par défaut sont syn
 
 ## 🚀 Démarrage rapide en local
 
-**Prérequis :** [Node.js](https://nodejs.org/) **20 ou plus** (requis par `tiktok-live-connector` 2.6) et npm.
+**Prérequis :** [Node.js](https://nodejs.org/) **22.13 ou plus** (**24 LTS recommandé** ; `node:sqlite` est utilisé par TikTok Live Cloud) et npm.
 
 ```bash
 npm install
@@ -45,6 +46,7 @@ Puis ouvre :
 | Studio de contrôle | `http://localhost:3000/control` | **C'est ici que tu pilotes le live** |
 | Overlay LIVE | `http://localhost:3000/overlay` | À afficher dans TikTok LIVE Studio / OBS (1080 × 1920) |
 | Audio du live | `http://localhost:3000/audio` | Page audio seule (source séparée OBS / LIVE Studio) |
+| TikTok Live Cloud | `http://localhost:3000/cloud` | Tableau de bord du serveur de diffusion (nécessite Node 22.13+ et FFmpeg) |
 
 Le jeu démarre automatiquement avec un premier logo. Les réglages, classements et logos personnalisés sont enregistrés dans `data/` (ignoré par git). Aucun compte ni service externe n'est nécessaire.
 
@@ -296,6 +298,8 @@ data/
 └── cache/logos/         # cache disque des logos (favicons / icônes / logos URL)
 ```
 
+Sur **VPS Oracle (systemd)**, tout est stocké dans `/var/lib/tiktok-live-cloud` (même arborescence, plus `cloud/` pour `cloud.sqlite`, les vidéos/sons importés et la clé maître `.master.key`). En **Docker**, ce dossier est le volume `tiktok-live-cloud-data` monté sur `/app/data`. Le jeu (`data/`) et TikTok Live Cloud (`data/cloud/`) cohabitent sur le même serveur mais gardent chacun leur stockage.
+
 ### Sur Vercel
 
 Aucun stockage externe : l'état du jeu est en mémoire dans chaque instance de fonction, et les fichiers (réglages, classements, uploads, cache logos) sont écrits dans `/tmp/dtl-data/` — propre à l'instance et **éphémère**. Les échanges entre instances passent par le snapshot transporté par le studio et l'overlay à chaque polling/mutation (révision `rev`, réglages, logos personnalisés, sons, événements, classements et chat). Tant qu'au moins un client (studio ou overlay) reste ouvert, la session, la manche en cours et les réglages sont ainsi conservés et partagés même si Vercel change d'instance. Si **toutes** les instances sont recyclées et qu'aucun client n'a gardé le snapshot (inactivité prolongée, redéploiement), le jeu redémarre sur une manche déterministe : reconnecte simplement ton pseudo TikTok dans le studio.
@@ -317,14 +321,156 @@ Un blueprint [`render.yaml`](render.yaml) est fourni pour le serveur Node classi
 
 > Le plan gratuit de Render met le service en veille après inactivité (le premier chargement peut prendre ~50 s) et le disque est éphémère : réglages, classements et fichiers importés sont perdus à chaque redéploiement/redémarrage. Pour conserver `data/`, ajoute un **disque persistant** (plan payant) monté sur `/opt/render/project/src/data` (ou adapte `DATA_DIR`), ou déploie sur un VPS avec Docker.
 
-### Docker / VPS
+### 📡 TikTok Live Cloud sur VPS Oracle (ARM64)
+
+Le tableau de bord **`/cloud`** (diffusion RTMP vers TikTok en continu, bibliothèque vidéo, playlist, soundboard, sessions et journaux) tourne sur un VPS avec **Node.js 24 LTS**, **FFmpeg/ffprobe** et **SQLite** intégré (`node:sqlite`). Il n'est pas disponible sur Vercel (fonctions sans état, sans FFmpeg) : il faut un serveur classique (VPS Oracle, Docker, ou local avec Node 22.13+ et FFmpeg).
+
+#### 1. Créer l'instance Oracle Cloud
+
+1. Sur [oracle.com/cloud](https://www.oracle.com/cloud/free/) : **Compute → Instances → Create instance**.
+2. Choisis une image **Ubuntu 24.04 LTS (aarch64 / ARM64)** (ou 22.04) et une forme **VM.Standard.A1.Flex** (Ampere ARM, éligible *Always Free* : 1 à 4 OCPU et 6 à 24 Go de RAM).
+3. Ajoute ta clé SSH publique, crée l'instance et note son **IP publique**.
+4. Dans la **Security List** du VCN (ou le NSG de l'instance), ouvre les ports :
+   - `22/tcp` (SSH, déjà ouvert en général) ;
+   - `80/tcp` et `443/tcp` si tu utilises un **domaine avec Caddy** (HTTPS automatique) ;
+   - `3000/tcp` uniquement si tu veux accéder à `http://IP:3000/cloud` sans domaine (déconseillé sans HTTPS) — sinon utilise Caddy ou un tunnel SSH.
+5. Pour HTTPS : crée un enregistrement DNS **`A`** `live.example.com` → IP publique du VPS (nécessaire pour Let's Encrypt).
+
+#### 2. Déployer en une commande depuis ton PC (recommandé)
+
+Prérequis PC : Node.js ≥ 22.13, OpenSSH (`ssh`/`scp`) et `tar` (inclus sur Windows 10/11, macOS et Linux).
+
+```bash
+npm run vps:doctor
+npm run vps:deploy -- ubuntu@IP_PUBLIQUE --key ~/.ssh/ta-cle-oracle --domain live.example.com --email toi@example.com
+```
+
+Sous Windows PowerShell :
+
+```powershell
+npm run vps:doctor
+npm run vps:deploy -- ubuntu@IP_PUBLIQUE --key $env:USERPROFILE\.ssh\ta-cle-oracle --domain live.example.com --email toi@example.com
+```
+
+L'assistant (**`scripts/oracle.js`**) crée une archive **sans `data/`, `node_modules/`, `.git`, `.env` ni secrets**, l'envoie par `scp`, l'extrait dans `/tmp/tiktok-live-cloud-deploy` puis exécute `deploy/install-oracle.sh` avec `sudo`. Sans `--domain`, Caddy n'est pas installé et Node écoute sur `0.0.0.0:3000`. `--dry-run` affiche les étapes sans se connecter, `--ssh-port` change le port SSH, et `npm run vps:status -- ubuntu@IP` affiche l'état systemd + `/api/cloud/health`.
+
+#### 3. Ou manuellement, directement sur le VPS
+
+Copie le projet sur le VPS (`git clone` ou `scp`), puis :
+
+```bash
+# Sans domaine (accès par IP:3000 ou tunnel SSH)
+sudo bash deploy/install-oracle.sh
+
+# Avec Caddy + HTTPS automatique Let's Encrypt
+sudo DOMAIN=live.example.com ACME_EMAIL=toi@example.com bash deploy/install-oracle.sh
+```
+
+Le script est **idempotent** : relance-le pour mettre à jour l'application sans effacer les données ni les secrets.
+
+**Ce que fait `deploy/install-oracle.sh` :**
+
+- installe **Node.js 24 LTS** (dépôt NodeSource) s'il manque, ainsi que **FFmpeg/ffprobe**, `rsync` et `openssl` ;
+- crée l'utilisateur système `tiktok-live` et les dossiers :
+  - application : `/opt/tiktok-live-cloud` ;
+  - données persistantes : `/var/lib/tiktok-live-cloud` (SQLite `cloud.sqlite`, vidéos, sons, réglages, cache) ;
+  - configuration : `/etc/tiktok-live-cloud/tiktok-live-cloud.env` (`chmod 600`, propriétaire `root`) ;
+- génère automatiquement `CLOUD_ADMIN_TOKEN` et `CLOUD_SECRET` s'ils sont absents (ou conserve la clé maître `cloud/.master.key` existante), sans jamais les écraser, et détecte `OCI_REGION` depuis le service de métadonnées Oracle ;
+- installe et active **`deploy/tiktok-live-cloud.service`** : démarrage au boot, `Restart=always`, arrêt propre de FFmpeg/SQLite, `ProtectSystem=strict`, `PrivateTmp`, `NoNewPrivileges` et seul `/var/lib/tiktok-live-cloud` est inscriptible ;
+- si `DOMAIN` est fourni : installe **Caddy** (HTTPS Let's Encrypt automatique, WebSocket et gros uploads relayés) et limite Node à `127.0.0.1:3000` ;
+- vérifie `/api/cloud/health` (`ok: true`, `ffmpeg: true`, `ffprobe: true`).
+
+#### 4. Se connecter au tableau de bord `/cloud`
+
+```bash
+sudo grep '^CLOUD_ADMIN_TOKEN=' /etc/tiktok-live-cloud/tiktok-live-cloud.env
+```
+
+Ouvre `https://live.example.com/cloud?token=LE_JETON` : la page mémorise le jeton pour la session, le retire immédiatement de la barre d'adresse et l'envoie à l'API. Le serveur vérifie le jeton, pose un cookie de session **`HttpOnly` / `SameSite=Strict`** valable 7 jours (marqué `Secure` derrière HTTPS), puis tu restes connecté. Le jeton n'est jamais écrit dans le HTML ni dans les journaux. La page de connexion de `/cloud` accepte aussi le jeton. Sans domaine : `http://IP:3000/cloud?token=…`, tunnel SSH `ssh -i <clé> -L 3000:127.0.0.1:3000 ubuntu@IP` puis `http://localhost:3000/cloud`, ou ouverture du port 3000 dans Oracle Cloud.
+
+Dans `/cloud` :
+
+1. **Serveur Oracle Cloud** : vérifie l'état, l'uptime, FFmpeg/ffprobe et l'infrastructure.
+2. **Diffusion & encodage** : colle l'**URL RTMP** et la **clé de stream** de ta session TikTok LIVE. Elles sont **chiffrées AES-256-GCM côté serveur** (`CLOUD_SECRET`), jamais renvoyées au navigateur, jamais journalisées ni affichées dans le HTML. Sur Ampere A1, 1500 à 3000 kbps suffisent.
+3. **Vidéos** : importe tes vidéos (normalisées en H.264/AAC 1080×1920 30 fps), construis la playlist (coupes, fondus enchaînés) et règle le mode de diffusion.
+4. **Sons** : ajoute tes sons de soundboard (mixés dans le flux par FFmpeg).
+5. Clique sur **Démarrer** : le statut ne passe à **LIVE** que lorsque FFmpeg confirme l'envoi d'images (`frame > 0` et temps de sortie > 0). En cas de coupure, FFmpeg redémarre automatiquement (jusqu'à `CLOUD_MAX_RESTARTS`) avec un délai progressif.
+
+#### 5. Variables d'environnement du serveur
+
+Le fichier `/etc/tiktok-live-cloud/tiktok-live-cloud.env` (ou `.env` pour Docker) accepte les variables de `.env.example` :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PORT` / `HOST` | `3000` / `0.0.0.0` | Port et interface d'écoute HTTP/WebSocket (`127.0.0.1` derrière Caddy). |
+| `DATA_DIR` | `data/` (local) | Dossier persistant (SQLite, vidéos, sons, réglages). VPS : `/var/lib/tiktok-live-cloud`, Docker : `/app/data`. |
+| `CLOUD_ADMIN_TOKEN` | vide | Jeton admin de `/cloud` et `/api/cloud/*` (en-tête `X-Cloud-Token`, `?token=` ou cookie). Vide = accès libre. **Généré par l'installateur.** |
+| `CLOUD_SECRET` | vide | Clé maître AES-256-GCM des identifiants TikTok. Vide = clé aléatoire dans `DATA_DIR/cloud/.master.key`. **Ne plus la changer une fois les identifiants enregistrés.** |
+| `OCI_HOST` / `OCI_REGION` | hôte / vide | Identité affichée dans la carte Infrastructure de `/cloud`. Détectée automatiquement sur Oracle. |
+| `CLOUD_MAX_VIDEO_MB` / `CLOUD_MAX_SOUND_MB` | `1024` / `25` | Taille maximale d'upload (vidéo / son). |
+| `CLOUD_TRANSCODE_THREADS` / `CLOUD_TRANSCODE_PRESET` | `1` / `veryfast` | Threads et preset pour la normalisation des vidéos importées. |
+| `CLOUD_FFMPEG_THREADS` | `0` (auto) | Threads du FFmpeg de diffusion. |
+| `CLOUD_START_TIMEOUT_MS` / `CLOUD_STALL_TIMEOUT_MS` | `25000` / `15000` | Délais avant de considérer le démarrage ou le flux bloqué. |
+| `CLOUD_STOP_GRACE_MS` / `CLOUD_MAX_RESTARTS` | `4000` / `10` | Arrêt propre de FFmpeg et nombre maximal de redémarrages consécutifs. |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | vide | Chemins explicites des binaires (sinon `ffmpeg`/`ffprobe` du `PATH`). |
+| `SIGN_API_KEY` / `EULER_API_KEY` | vide | Clé API Euler Stream optionnelle pour la connexion TikTok du studio. |
+
+#### 6. API cloud (résumé)
+
+Toutes les routes `/api/cloud/*` (sauf `/health`) exigent `CLOUD_ADMIN_TOKEN` si configuré, via `X-Cloud-Token: …`, `?token=…` ou le cookie de session. Les secrets RTMP ne figurent jamais dans les réponses (seulement `hasRtmpUrl` / `hasStreamKey`).
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| `GET` | `/api/cloud/health` | Santé publique : `{ ok, ffmpeg, ffprobe, engine, live }`. |
+| `GET` | `/api/cloud/status` | Snapshot complet (moteur, réglages, vidéos, sons, serveur, sessions, événements). |
+| `POST` | `/api/cloud/auth` | Vérifie le jeton et pose le cookie de session. |
+| `PATCH` | `/api/cloud/config` | Enregistre l'URL RTMP / clé de stream / nom du flux (chiffrés). |
+| `PATCH` | `/api/cloud/settings` | Réglages de diffusion (résolution, débit, playlist, auto-restart…). |
+| `POST` | `/api/cloud/stream/start\|stop\|restart` | Démarre, arrête ou redémarre FFmpeg. |
+| `POST` | `/api/cloud/videos` | Upload vidéo (`multipart`, champ `video`) → normalisation en tâche de fond. |
+| `PATCH`/`DELETE` | `/api/cloud/videos/:id` | Renomme / supprime une vidéo. |
+| `POST` | `/api/cloud/sounds` | Upload son (`multipart`, champ `audio`). |
+| `POST` | `/api/cloud/soundboard/:id/play` | Joue un son dans le flux (mixage PCM). |
+| `GET` | `/api/cloud/sessions` | Historique des sessions de diffusion. |
+| `WS` | `/ws/cloud` | Mises à jour temps réel du snapshot (authentifié par jeton ou cookie). |
+
+#### 7. Exploitation au quotidien
+
+```bash
+sudo systemctl status tiktok-live-cloud       # état du service
+sudo journalctl -u tiktok-live-cloud -f       # journaux en direct
+sudo systemctl restart tiktok-live-cloud      # redémarrage (coupe FFmpeg proprement)
+curl -fsS http://127.0.0.1:3000/api/cloud/health
+```
+
+- **Mise à jour** : renvoie le projet (`npm run vps:deploy -- …` ou `git pull`) puis relance `sudo bash deploy/install-oracle.sh`. Les données dans `/var/lib/tiktok-live-cloud` et le fichier d'environnement sont conservés.
+- **Sauvegarde** : copie `/var/lib/tiktok-live-cloud` (et `/etc/tiktok-live-cloud/tiktok-live-cloud.env` pour `CLOUD_SECRET`). Sans `CLOUD_SECRET`, les identifiants RTMP restent dans `cloud/.master.key` du même dossier de données.
+- **Disque** : les vidéos importées vivent dans `/var/lib/tiktok-live-cloud/cloud/videos` ; surveille l'espace (`df -h`) et supprime les vidéos inutiles depuis `/cloud`.
+- **Docker sur le VPS** : voir la section suivante (même application, même `.env`).
+
+### Docker / Docker Compose (VPS)
+
+Le `Dockerfile` utilise **Node 24** (Debian slim) avec **FFmpeg/ffprobe** installés, un utilisateur non-root, `tini` pour les signaux et un `HEALTHCHECK` sur `/api/cloud/health`. Avec Compose, l'application et un reverse proxy **Caddy HTTPS** optionnel sont fournis :
+
+```bash
+cp .env.example .env
+# Renseigne CLOUD_ADMIN_TOKEN et CLOUD_SECRET dans .env (npm run vps:secrets)
+
+# Accès local / tunnel SSH sur 127.0.0.1:3000
+docker compose up -d --build
+
+# Avec domaine pointé sur le VPS et ports 80/443 ouverts (Caddy + Let's Encrypt)
+# Renseigne TIKTOK_DOMAIN=live.example.com dans .env puis :
+docker compose --profile https up -d --build
+```
+
+Ouvrir `https://live.example.com/cloud?token=LE_JETON` (ou `http://127.0.0.1:3000/cloud` via tunnel SSH). Pour exposer directement le port 3000 sans Caddy, mets `CLOUD_BIND=0.0.0.0` dans `.env` et ouvre `3000/tcp` dans Oracle Cloud. Les données sont conservées dans le volume nommé `tiktok-live-cloud-data` (`/app/data`). Sans Compose :
 
 ```bash
 docker build -t devine-le-logo .
-docker run -d --name devine-le-logo -p 3000:3000 -v devine-le-logo-data:/app/data --restart unless-stopped devine-le-logo
+docker run -d --name tiktok-live-cloud --env-file .env -p 127.0.0.1:3000:3000 \
+  -v tiktok-live-cloud-data:/app/data --restart unless-stopped devine-le-logo
 ```
-
-Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de production et déclare `/app/data` comme volume. Place ensuite un reverse proxy HTTPS devant (Caddy, Nginx + Let's Encrypt, Traefik…) pour obtenir une URL `https://…/overlay` acceptée par TikTok LIVE Studio. Les WebSockets doivent être autorisés par le proxy (`Upgrade` / `Connection`).
 
 ---
 
@@ -359,14 +505,29 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 | Les blocs de l'overlay ne sont pas là où je veux | Ouvre la carte **Mise en page du live** du studio : glisse les blocs à la souris, règle leur taille ou utilise **Tout réinitialiser**. |
 | Le port 3000 est déjà utilisé | Lance avec `PORT=4000 npm start` (PowerShell : `$env:PORT=4000; npm start`). |
 | L'overlay affiche « Reconnexion à l'overlay… » | Le serveur (local) est momentanément injoignable ou l'instance Vercel redémarre. Le studio et l'overlay retentent automatiquement (WebSocket en local, polling `/api/state` sur Vercel) ; le badge n'apparaît que si aucun état n'arrive pendant plus de ~2,5 s. Vérifie `/api/health`. |
+| `/cloud` affiche « Le moteur cloud nécessite Node.js 22.13+ (24 LTS recommandé) avec FFmpeg et SQLite » | Le serveur tourne avec un Node trop ancien ou sans `node:sqlite`. Installe **Node.js 24 LTS** et **FFmpeg/ffprobe** (ou utilise `deploy/install-oracle.sh` / l'image Docker fournie), puis redémarre. Vérifie `curl -fsS http://127.0.0.1:3000/api/cloud/health` (`ffmpeg: true`, `ffprobe: true`). Sur Vercel, `/cloud` n'est pas disponible : utilise le VPS Oracle. |
+| `npm run vps:deploy` échoue (SSH, clé ou sudo) | Vérifie l'IP publique, l'utilisateur (`ubuntu` par défaut sur Oracle Ubuntu), le chemin de la clé (`--key ~/.ssh/…`, droits `600`) et le port SSH (`--ssh-port`). Teste d'abord `ssh -i <clé> ubuntu@IP`. L'utilisateur `ubuntu` Oracle dispose de `sudo` sans mot de passe ; sinon lance l'installation manuellement sur le VPS (`sudo bash deploy/install-oracle.sh`). |
+| Le service `tiktok-live-cloud` redémarre en boucle ou ne démarre pas | Consulte `sudo journalctl -u tiktok-live-cloud -n 80 --no-pager`. Vérifie que le port 3000 est libre (`sudo ss -ltnp | grep 3000`), que `/var/lib/tiktok-live-cloud` appartient à `tiktok-live` et que le fichier `/etc/tiktok-live-cloud/tiktok-live-cloud.env` est lisible par root. `sudo systemctl restart tiktok-live-cloud` puis `curl -fsS http://127.0.0.1:3000/api/cloud/health`. |
+| `/cloud` renvoie 401 « Authentification administrateur requise » | `CLOUD_ADMIN_TOKEN` est défini : récupère-le avec `sudo grep '^CLOUD_ADMIN_TOKEN=' /etc/tiktok-live-cloud/tiktok-live-cloud.env` et ouvre `/cloud?token=LE_JETON` (ou saisis-le sur la page de connexion). Pour désactiver l'authentification, vide la variable puis redémarre le service. |
+| Le statut reste « hors ligne » / FFmpeg s'arrête | Vérifie `/api/cloud/health` et les événements dans `/cloud`. Assure-toi que l'URL RTMP et la clé de stream sont celles d'un live TikTok **démarré**, que `ffmpeg -version` et `ffprobe -version` fonctionnent, et que le serveur a assez de CPU/disque. En cas de coupure réseau, FFmpeg redémarre seul (jusqu'à `CLOUD_MAX_RESTARTS`). |
+| Caddy n'obtient pas de certificat HTTPS | L'enregistrement DNS `A` du domaine doit pointer vers l'IP publique du VPS **avant** de lancer l'installation, et les ports **80 et 443** doivent être ouverts dans la Security List Oracle (et côté pare-feu de l'instance). Consulte `sudo journalctl -u caddy -f`, puis relance `sudo DOMAIN=… ACME_EMAIL=… bash deploy/install-oracle.sh`. |
 
 ---
 
 ## 🗂️ Structure du projet
 
 ```
-├── server.js              # Express + WebSocket + API + moteur du jeu + TikTok (local, Vercel, Docker)
+├── server.js              # Express + WebSocket + API + moteur du jeu + TikTok + API cloud
 ├── vercel.json            # preset Express, redirections, configuration de la fonction
+├── Dockerfile             # image Docker Node 24 + FFmpeg (TikTok Live Cloud)
+├── docker-compose.yml     # pile Docker (application + Caddy HTTPS optionnel)
+├── .env.example           # variables d'environnement documentées (à copier en .env)
+├── deploy/
+│   ├── install-oracle.sh  # installation / mise à jour VPS Oracle (Node, FFmpeg, systemd, Caddy)
+│   ├── tiktok-live-cloud.service  # unité systemd (redémarrage auto, durcissement)
+│   └── Caddyfile          # reverse proxy HTTPS pour Docker Compose (profil https)
+├── scripts/
+│   └── oracle.js          # npm run vps:doctor / vps:secrets / vps:deploy / vps:status
 ├── lib/
 │   ├── brands.js          # 272 marques françaises / connues en France (nom, domaine, catégorie, alias)
 │   ├── logos.js           # registre, tirage sans répétition, images + cache, logos perso
@@ -382,18 +543,29 @@ Le `Dockerfile` fourni utilise Node 20 Alpine, installe les dépendances de prod
 │   ├── blobstore.js       # stockage des fichiers importés (disque + cache mémoire)
 │   ├── redis-keys.js      # constantes historiques (non utilisées sans stockage externe)
 │   ├── usernames.js       # nettoyage du pseudo TikTok
-│   └── util.js            # utilitaires (normalisation, slug, fetch sécurisé anti-SSRF…)
+│   ├── util.js            # utilitaires (normalisation, slug, fetch sécurisé anti-SSRF…)
+│   └── cloud/
+│       ├── index.js       # CloudManager : config, secrets, snapshot, diffusion, auth admin
+│       ├── engine.js      # moteur FFmpeg : playlist, fondus, reconnexion, santé du flux
+│       ├── db.js          # SQLite (node:sqlite) : réglages, vidéos, sons, sessions, événements
+│       ├── videos.js      # import et normalisation H.264/AAC 1080×1920 30 fps + miniatures
+│       ├── sounds.js      # décodage PCM du soundboard (mixage dans FFmpeg)
+│       ├── secrets.js     # chiffrement AES-256-GCM des identifiants TikTok
+│       ├── bin.js         # détection ffmpeg / ffprobe (système, env ou binaires statiques)
+│       ├── metrics.js     # CPU, RAM, disque, uptime
+│       └── probe.js       # analyse ffprobe des médias importés
 ├── views/
 │   ├── index.html         # page d'accueil (démo animée, guide, FAQ)
 │   ├── control.html       # studio de contrôle + éditeur visuel de mise en page
-│   └── overlay.html       # overlay live 1080 × 1920 (canvas logo 2048 × 2048)
+│   ├── overlay.html       # overlay live 1080 × 1920 (canvas logo 2048 × 2048)
+│   ├── cloud.html         # tableau de bord TikTok Live Cloud (/cloud)
+│   └── audio.html         # page audio seule
 ├── public/
-│   ├── css/               # landing.css, control.css, overlay.css
-│   ├── js/                # pixel.js, audio.js, music.js, server-check.js, overlay.js, control.js, landing.js
+│   ├── css/               # landing.css, control.css, overlay.css, cloud.css
+│   ├── js/                # pixel.js, audio.js, music.js, server-check.js, overlay.js, control.js, landing.js, cloud.js
 │   └── favicon.svg
 ├── data/                  # généré à l'exécution en local (ignoré par git)
 ├── render.yaml            # blueprint Render (serveur unique)
-├── Dockerfile             # image Docker du serveur (Node 20 Alpine)
 └── package.json
 ```
 

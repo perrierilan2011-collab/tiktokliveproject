@@ -1,0 +1,33 @@
+[Unit]
+Description=TikTok Live Cloud (Devine le Logo LIVE) - Node.js + FFmpeg + SQLite
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tiktok-live
+Group=tiktok-live
+WorkingDirectory=/opt/tiktok-live-cloud
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/tiktok-live-cloud/tiktok-live-cloud.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+LimitNOFILE=65536
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/tiktok-live-cloud
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

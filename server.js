@@ -53,6 +53,7 @@ if (ON_VERCEL) {
 const INSTANCE_ID = crypto.randomBytes(4).toString('hex');
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = String(process.env.HOST || '').trim() || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 // Les pages HTML vivent dans views/ : le preset Express de Vercel inclut
 // automatiquement views/**/* dans la fonction serverless, ce qui évite les
@@ -1342,12 +1343,14 @@ if (ON_VERCEL) {
     }
     process.exit(1);
   });
-  server.listen(PORT, () => {
+  server.listen(PORT, HOST, () => {
     console.log(`\n🎯 Devine le Logo LIVE — serveur prêt`);
+    console.log(`   Écoute        : ${HOST}:${PORT}`);
     console.log(`   Site / Studio : http://localhost:${PORT}/control`);
     console.log(`   Overlay LIVE  : http://localhost:${PORT}/overlay`);
     if (cloud) console.log(`   Live Cloud    : http://localhost:${PORT}/cloud`);
     else console.log(`   Live Cloud    : indisponible (${cloudInitError || 'non initialisé'})`);
+    if (cloud && cloud.authRequired) console.log('   Admin /cloud  : protégé par CLOUD_ADMIN_TOKEN');
     console.log(`   Accueil       : http://localhost:${PORT}/\n`);
   });
 }
