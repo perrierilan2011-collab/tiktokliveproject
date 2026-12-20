@@ -863,6 +863,10 @@
     } else if (tk.status === 'connecting') {
       pill.classList.add('warn'); statusText.textContent = 'Connexion TikTok…';
       tkState.classList.add('warn'); tkState.textContent = 'Connexion…';
+    } else if (tk.status === 'reconnecting') {
+      const inSec = Number(tk.retryInSec) || 0;
+      pill.classList.add('warn'); statusText.textContent = 'Reconnexion TikTok' + (inSec > 0 ? ' dans ' + inSec + ' s' : '…');
+      tkState.classList.add('warn'); tkState.textContent = 'Reconnexion' + (inSec > 0 ? ' (' + inSec + ' s)' : '…');
     } else if (tk.status === 'error') {
       pill.classList.add('err'); statusText.textContent = 'Erreur de connexion TikTok';
       tkState.classList.add('err'); tkState.textContent = 'Erreur';
@@ -873,8 +877,8 @@
 
     const btnConnect = $('btnConnect');
     if (tk.status === 'connecting') { btnConnect.disabled = true; btnConnect.textContent = 'Connexion…'; }
-    else { btnConnect.disabled = false; btnConnect.textContent = tk.status === 'connected' ? 'Reconnecter' : 'Connecter'; }
-    $('disconnectRow').hidden = !(tk.status === 'connected' || tk.status === 'connecting');
+    else { btnConnect.disabled = false; btnConnect.textContent = tk.status === 'connected' || tk.status === 'reconnecting' ? 'Reconnecter' : 'Connecter'; }
+    $('disconnectRow').hidden = !(tk.status === 'connected' || tk.status === 'connecting' || tk.status === 'reconnecting' || tk.status === 'error');
     const errBox = $('tkError');
     if (tk.error) {
       const linked = esc(tk.error).replace(/https?:\/\/[^\s<]+/g, (url) => {
@@ -888,7 +892,7 @@
 
     // Champs connexion
     const uInp = $('tkUsername');
-    if (!isEditing(uInp)) uInp.value = tk.username || st.settings.username || '';
+    if (!isEditing(uInp)) uInp.value = st.settings.username || tk.username || '';
     const adv = st.tiktokAdvanced || {};
     [['tkApiKey', adv.apiKey], ['tkSessionId', adv.sessionId], ['tkTargetIdc', adv.ttTargetIdc]].forEach(([id, val]) => {
       const el = $(id);
@@ -1217,6 +1221,16 @@
       const paused = !(state && state.paused);
       await API.post('/api/game/pause', { paused });
     } catch (e) { toast(e.message, 'err'); }
+  });
+  $('btnResetGame').addEventListener('click', async () => {
+    if (!confirm('Réinitialiser le jeu en direct ? Le jeu repart au logo #1 (pause et révélation annulées, classements conservés).')) return;
+    const btn = $('btnResetGame');
+    btn.disabled = true;
+    try {
+      await API.post('/api/game/reset');
+      toast('Jeu réinitialisé : logo #1 relancé.', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+    finally { btn.disabled = false; }
   });
 
   // ── Connexion TikTok ──────────────────────────────────────────────────────

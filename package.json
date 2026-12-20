@@ -27,5 +27,9 @@
     "simple-icons": "^15.0.0",
     "tiktok-live-connector": "^2.6.0",
     "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0"
   }
 }

@@ -238,7 +238,7 @@ Le studio contient une section **« Tester sans être en live »** :
 
 - **Cadeau de test** : presets prêts à l'emploi (Petit 5 💎, Moyen 25 💎, Gros 150 💎, Légendaire 500 💎) ou champs personnalisés (pseudo, cadeau, diamants, quantité). Tu vois l'alerte, le son, les confettis et la mise à jour du Top cadeaux (la progression n'est pas accélérée par les cadeaux).
 - **Message de test** : envoie un message dans le chat (il apparaît dans le fil et peut être une bonne réponse) ou clique sur **« Envoyer la bonne réponse »** (utilise la réponse en cours, visible uniquement dans le studio). Une bonne réponse ne révèle pas le logo : le studio affiche « a trouvé en premier — révélation à la fin du chrono » tant que la manche continue.
-- Les boutons du studio (**Nouveau logo**, **Révéler**, **Pause / Reprendre**) pilotent le jeu en direct.
+- Les boutons du studio (**Nouveau logo**, **Révéler**, **Pause / Reprendre**) pilotent le jeu en direct. Le bouton **↺ Reset** réinitialise le jeu en direct : il repart au logo #1, annule pause / révélation / trouveur et réactive les boutons, sans effacer les classements.
 
 Sur Vercel, ces tests fonctionnent exactement comme en live : ils permettent de vérifier que le studio, l'overlay et le moteur sont bien synchronisés avant de lancer le vrai live.
 
@@ -262,6 +262,7 @@ Toutes les réponses sont en JSON. Les erreurs renvoient `{ "error": "message en
 | `POST` | `/api/game/next` | Lance un nouveau logo |
 | `POST` | `/api/game/reveal` | Révèle la réponse manuellement (conserve le premier trouveur et émet l'événement `reveal`) |
 | `POST` | `/api/game/pause` | `{ paused?: boolean }` — met en pause / reprend (sans argument : bascule) |
+| `POST` | `/api/game/reset` | Réinitialise le jeu en direct : repart au logo #1, annule pause / révélation / trouveur (classements conservés) |
 | `POST` | `/api/settings` | Met à jour un ou plusieurs réglages (`roundDuration`, `nextDelay`, `autoNext`, `guessBoardSize`, `startBlur`, `layout`, `username`, `music.*`, `showChat`, `showGiftBoard`, `showGuessBoard`, `background`, `masterVolume`, `tiktok.*`). Toute modification de `layout` (ou des interrupteurs d'affichage) met à jour `layoutUpdatedAt`. |
 | `POST` | `/api/leaderboards/reset` | `{ which: 'gifts' \| 'guesses' \| 'stats' \| 'all' }` |
 | `POST` | `/api/simulate/guess` | `{ username, message }` — simule un message de chat |

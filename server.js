@@ -8,7 +8,7 @@ const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { store, DIRS, sanitizeSettings, DEFAULT_SETTINGS, LAYOUT_BLOCKS } = require('./lib/store');
+const { store, DIRS, sanitizeSettings, DEFAULT_SETTINGS, LAYOUT_BLOCKS, DATA_DIR } = require('./lib/store');
 const blobstore = require('./lib/blobstore');
 const logos = require('./lib/logos');
 const sounds = require('./lib/sounds');
@@ -19,11 +19,36 @@ const { Game } = require('./lib/game');
 const deezer = require('./lib/deezer');
 const youtube = require('./lib/youtube');
 
+// Sur Vercel, les fonctions sont sans état (mémoire isolée + /tmp éphémère).
+const ON_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_REGION);
+
+// ── TikTok Live Cloud (Oracle Cloud : SQLite + FFmpeg + WebSocket) ─────────
+// Isolé dans un try/catch : si le runtime ne fournit pas node:sqlite (ou sur
+// Vercel), le reste du site continue de fonctionner normalement.
+let cloud = null;
+let cloudInitError = '';
+if (ON_VERCEL) {
+  cloudInitError = "TikTok Live Cloud n'est pas disponible sur Vercel : déploie le site sur ton VPS Oracle Cloud (ou lance-le en local avec Node.js 22.5+).";
+} else {
+  try {
+    const { CloudManager, VIDEO_EXT, SOUND_EXT } = require('./lib/cloud');
+    cloud = new CloudManager({
+      dataDir: DATA_DIR,
+      onLog: msg => console.error('[cloud]', msg),
+    });
+    cloud.videoExts = VIDEO_EXT;
+    cloud.soundExts = SOUND_EXT;
+  } catch (err) {
+    cloudInitError = (err && err.message) || String(err);
+    console.warn('[cloud] TikTok Live Cloud indisponible :', cloudInitError);
+  }
+}
+
 // Un seul processus Node sert tout : pages, API, WebSocket, moteur du jeu et
 // connexion TikTok réelle. C'est vrai en local, sur Render/Docker et sur Vercel
 // (une seule fonction Express+WebSocket, sans Redis ni stockage externe).
 // Sur Vercel, l'état vit dans la mémoire de l'instance de fonction (et /tmp).
-const ON_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_REGION);
+// (ON_VERCEL est défini plus haut, avant l'initialisation du cloud.)
 // Identifiant de l'instance de fonction (mémoire isolée par instance sur Vercel).
 const INSTANCE_ID = crypto.randomBytes(4).toString('hex');
 
@@ -45,6 +70,9 @@ app.use(express.json({ limit: '1mb' }));
 // Jamais de cache CDN/navigateur sur les API dynamiques (surtout sur Vercel).
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  // Les API du cloud ont leur propre format de réponse et ne participent pas
+  // à la synchronisation multi-instances du jeu (aucun snapshot de jeu injecté).
+  if (String(req.originalUrl || '').startsWith('/api/cloud')) return next();
   // Plusieurs instances Vercel peuvent traiter les requêtes en parallèle avec
   // une mémoire isolée : chaque client transporte le dernier snapshot connu
   // (corps JSON `_sync` ou paramètre `_sync`) pour que l'instance se mette à
@@ -88,7 +116,7 @@ const eventLog = new EventLog({ maxAgeMs: 30000, maxItems: 40 });
 // directement l'application Express (handler (req, res) officiellement
 // supporté) et les clients utilisent le polling /api/state : c'est plus
 // fiable que le proxy http.Server et cela garde le site 100 % fonctionnel.
-const wss = ON_VERCEL ? null : new WebSocketServer({ server, path: '/ws' });
+const wss = ON_VERCEL ? null : new WebSocketServer({ noServer: true });
 
 function localBuildState(role) {
   return {
@@ -281,6 +309,123 @@ if (wss) {
       try { ws.ping(); } catch { /* ignore */ }
     }
   }, 30000).unref?.();
+}
+
+// ── WebSocket temps réel TikTok Live Cloud ─────────────────────────────────
+const CLOUD_COOKIE = 'dtl_cloud_session';
+function getCookieValue(req, name) {
+  try {
+    const raw = (req && req.headers && req.headers.cookie) || '';
+    for (const part of String(raw).split(';')) {
+      const idx = part.indexOf('=');
+      if (idx < 0) continue;
+      if (part.slice(0, idx).trim() === name) {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
+    }
+  } catch { /* ignore */ }
+  return '';
+}
+
+function cloudWsAuthorized(req) {
+  if (!cloud) return false;
+  if (!cloud.authRequired) return true;
+  try {
+    const u = new URL(req.url, 'http://localhost');
+    const token = u.searchParams.get('token');
+    if (token && cloud.verifyAdminToken(token)) return true;
+  } catch { /* ignore */ }
+  return cloud.verifySessionCookie(getCookieValue(req, CLOUD_COOKIE));
+}
+
+let wssCloud = null;
+let cloudBroadcastTimer = null;
+
+function cloudSnapshotSafe() {
+  if (!cloud) return null;
+  try { return cloud.snapshot(); } catch (err) {
+    console.warn('[cloud] snapshot:', (err && err.message) || err);
+    return null;
+  }
+}
+
+function broadcastCloudState() {
+  if (!wssCloud || !wssCloud.clients.size || !cloud) return;
+  const snap = cloudSnapshotSafe();
+  if (!snap) return;
+  const payload = JSON.stringify({ type: 'cloud', snapshot: snap });
+  for (const ws of wssCloud.clients) {
+    if (ws.readyState !== 1) continue;
+    try { ws.send(payload); } catch { /* ignore */ }
+  }
+}
+
+function scheduleCloudBroadcast() {
+  if (!wssCloud || !wssCloud.clients.size || !cloud || cloudBroadcastTimer) return;
+  cloudBroadcastTimer = setTimeout(() => {
+    cloudBroadcastTimer = null;
+    broadcastCloudState();
+  }, 250);
+  if (cloudBroadcastTimer.unref) cloudBroadcastTimer.unref();
+}
+
+if (cloud && !ON_VERCEL) {
+  try {
+    wssCloud = new WebSocketServer({ noServer: true });
+    wssCloud.on('connection', (ws, req) => {
+      ws.isAlive = true;
+      if (!cloudWsAuthorized(req)) {
+        try { ws.send(JSON.stringify({ type: 'error', code: 'AUTH_REQUIRED', error: 'Authentification requise.' })); } catch { /* ignore */ }
+        try { ws.close(4401, 'Authentification requise'); } catch { /* ignore */ }
+        return;
+      }
+      ws.on('pong', () => { ws.isAlive = true; });
+      ws.on('message', raw => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          if (msg && msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+        } catch { /* ignore */ }
+      });
+      ws.on('error', () => { /* ignore */ });
+      const snap = cloudSnapshotSafe();
+      if (snap) { try { ws.send(JSON.stringify({ type: 'cloud', snapshot: snap })); } catch { /* ignore */ } }
+    });
+    const cloudHeartbeat = setInterval(() => {
+      for (const ws of wssCloud.clients) {
+        if (ws.isAlive === false) { try { ws.terminate(); } catch { /* ignore */ } continue; }
+        ws.isAlive = false;
+        try { ws.ping(); } catch { /* ignore */ }
+      }
+    }, 30000);
+    if (cloudHeartbeat.unref) cloudHeartbeat.unref();
+    cloud.on('change', scheduleCloudBroadcast);
+    const cloudTicker = setInterval(() => {
+      if (wssCloud.clients.size) broadcastCloudState();
+    }, 1500);
+    if (cloudTicker.unref) cloudTicker.unref();
+  } catch (err) {
+    console.warn('[cloud] WebSocket indisponible :', (err && err.message) || err);
+    wssCloud = null;
+  }
+}
+
+// Un seul gestionnaire « upgrade » pour /ws (jeu) et /ws/cloud (LIVE Cloud) :
+// plusieurs WebSocketServer attachés au même serveur HTTP se rejettent
+// mutuellement la poignée de main (400) quand leurs chemins diffèrent.
+if (wss) {
+  server.on('upgrade', (req, socket, head) => {
+    let pathname = '';
+    try { pathname = new URL(req.url || '/', 'http://localhost').pathname; } catch { pathname = ''; }
+    if (pathname === '/ws/cloud' && wssCloud) {
+      wssCloud.handleUpgrade(req, socket, head, (ws) => { wssCloud.emit('connection', ws, req); });
+      return;
+    }
+    if (pathname === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => { wss.emit('connection', ws, req); });
+      return;
+    }
+    try { socket.destroy(); } catch { /* ignore */ }
+  });
 }
 
 // ── Boucle de jeu ───────────────────────────────────────────────────────────
@@ -498,6 +643,7 @@ app.get('/api/health', asyncRoute(async (req, res) => {
     instance: INSTANCE_ID,
     ws: !ON_VERCEL,
     layoutUpdatedAt: Number(store.settings.layoutUpdatedAt) || 0,
+    cloud: cloud ? cloud.healthSummary() : { cloud: false, available: false },
   });
 }));
 
@@ -573,6 +719,11 @@ app.post('/api/game/pause', asyncRoute(async (req, res) => {
   const pausedArg = req.body && req.body.paused !== undefined ? req.body.paused : undefined;
   const paused = game.setPaused(pausedArg);
   res.json({ ok: true, paused });
+}));
+
+app.post('/api/game/reset', asyncRoute(async (req, res) => {
+  const logo = game.resetLive();
+  res.json({ ok: true, round: game.round, logo: logo ? { id: logo.id, name: logo.name } : null });
 }));
 
 app.post('/api/settings', asyncRoute(async (req, res) => {
@@ -859,10 +1010,234 @@ app.get('/sounds/:file', asyncRoute(async (req, res) => {
   res.send(buf);
 }));
 
+// ── TikTok Live Cloud : API, stockage et contrôle du LIVE ──────────────────
+const CLOUD_MAX_VIDEO_MB = Math.max(1, Math.min(4096, Number(process.env.CLOUD_MAX_VIDEO_MB) || 1024));
+const CLOUD_MAX_SOUND_MB = Math.max(1, Math.min(200, Number(process.env.CLOUD_MAX_SOUND_MB) || 25));
+const cloudTmpDir = path.join(DATA_DIR, 'cloud', 'tmp');
+try { fs.mkdirSync(cloudTmpDir, { recursive: true }); } catch { /* ignore */ }
+
+function makeCloudUpload({ maxMb, exts, label }) {
+  const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+      try { fs.mkdirSync(cloudTmpDir, { recursive: true }); cb(null, cloudTmpDir); }
+      catch (e) { cb(e); }
+    },
+    filename: (req, file, cb) => cb(null, 'up-' + Date.now().toString(36) + '-' + crypto.randomBytes(6).toString('hex')),
+  });
+  return multer({
+    storage,
+    limits: { fileSize: maxMb * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+      const ext = path.extname(String(file.originalname || '')).toLowerCase();
+      if (!exts || !exts.has(ext)) {
+        const err = new Error(`Format ${label} non supporté. Formats acceptés : ${[...(exts || [])].join(', ')}.`);
+        err.statusCode = 400;
+        return cb(err);
+      }
+      cb(null, true);
+    },
+  });
+}
+
+const uploadCloudVideo = cloud ? makeCloudUpload({ maxMb: CLOUD_MAX_VIDEO_MB, exts: cloud.videoExts, label: 'vidéo' }) : null;
+const uploadCloudSound = cloud ? makeCloudUpload({ maxMb: CLOUD_MAX_SOUND_MB, exts: cloud.soundExts, label: 'audio' }) : null;
+
+function cloudUploadHandler(uploader, field, maxMb, handler) {
+  return (req, res, next) => {
+    if (!uploader) return res.status(503).json({ error: cloudInitError || 'TikTok Live Cloud indisponible.' });
+    uploader.single(field)(req, res, (err) => {
+      if (err) {
+        if (req.file && req.file.path) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+        if (err instanceof multer.MulterError) {
+          const msg = err.code === 'LIMIT_FILE_SIZE'
+            ? `Fichier trop volumineux (${maxMb} Mo maximum).`
+            : 'Erreur upload : ' + err.message;
+          return next(Object.assign(new Error(msg), { statusCode: 400 }));
+        }
+        return next(err);
+      }
+      if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu.' });
+      Promise.resolve().then(() => handler(req, res, next)).catch(e => {
+        if (req.file && req.file.path) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+        next(e);
+      });
+    });
+  };
+}
+
+const CLOUD_MEDIA_MIME = {
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.opus': 'audio/ogg',
+};
+
+// Middleware commun /api/cloud : disponibilité, santé publique, auth admin.
+app.use('/api/cloud', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (!cloud) {
+    const msg = cloudInitError || 'TikTok Live Cloud indisponible sur ce serveur.';
+    if (req.method === 'GET' && req.path === '/status') {
+      return res.status(200).json({ ok: false, available: false, error: msg, authRequired: false });
+    }
+    return res.status(503).json({ ok: false, available: false, error: msg });
+  }
+  if (req.method === 'GET' && req.path === '/health') {
+    return res.json(cloud.healthSummary());
+  }
+  if (req.path === '/logout') {
+    res.append('Set-Cookie', `${CLOUD_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+    return res.json({ ok: true });
+  }
+  if (!cloud.authRequired) return next();
+
+  const headerToken = req.get('x-cloud-token') || '';
+  const queryToken = (req.query && typeof req.query.token === 'string') ? req.query.token : '';
+  const cookieValue = getCookieValue(req, CLOUD_COOKIE);
+  let method = '';
+  if (headerToken && cloud.verifyAdminToken(headerToken)) method = 'header';
+  else if (queryToken && cloud.verifyAdminToken(queryToken)) method = 'query';
+  else if (cloud.verifySessionCookie(cookieValue)) method = 'cookie';
+  if (!method) {
+    return res.status(401).json({ error: 'Authentification administrateur requise.', authRequired: true });
+  }
+  if (method !== 'cookie') {
+    // Cookie HttpOnly pour les balises <video>/<audio>/<img> et le WebSocket
+    // (le jeton admin lui-même n'est jamais stocké dans le HTML).
+    const sessionCookie = cloud.createSessionCookie();
+    if (sessionCookie) {
+      const secure = req.secure || /https/i.test(String(req.get('x-forwarded-proto') || ''));
+      res.append('Set-Cookie', `${CLOUD_COOKIE}=${encodeURIComponent(sessionCookie)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${7 * 24 * 3600}${secure ? '; Secure' : ''}`);
+    }
+  }
+  next();
+});
+
+if (cloud) {
+  app.get('/api/cloud/status', asyncRoute(async (req, res) => {
+    res.json({ ok: true, snapshot: cloud.snapshot() });
+  }));
+
+  app.post('/api/cloud/auth', (req, res) => {
+    res.json({ ok: true, authRequired: cloud.authRequired });
+  });
+
+  // Contrôle du LIVE
+  app.post('/api/cloud/stream/start', asyncRoute(async (req, res) => {
+    const snapshot = await cloud.startStream();
+    res.json({ ok: true, snapshot });
+  }));
+
+  app.post('/api/cloud/stream/stop', asyncRoute(async (req, res) => {
+    const result = await cloud.stopStream();
+    res.json({ ok: true, alreadyStopped: result.alreadyStopped, snapshot: result.snapshot });
+  }));
+
+  app.post('/api/cloud/stream/restart', asyncRoute(async (req, res) => {
+    const result = await cloud.restartStream();
+    res.json({ ok: true, restarted: result.restarted, snapshot: result.snapshot });
+  }));
+
+  // Configuration TikTok (URL RTMP + clé jamais renvoyées au navigateur)
+  app.patch('/api/cloud/config', asyncRoute(async (req, res) => {
+    const result = cloud.updateTikTokConfig(req.body || {});
+    res.json({
+      ok: true,
+      config: result.config,
+      changed: result.changed,
+      restartRequired: result.restartRequired,
+      snapshot: cloud.snapshot(),
+    });
+  }));
+
+  // Paramètres de diffusion / playlist
+  app.patch('/api/cloud/settings', asyncRoute(async (req, res) => {
+    const result = cloud.updateStreamSettings(req.body || {});
+    res.json({
+      ok: true,
+      settings: result.settings,
+      playlistIds: result.playlistIds,
+      restartRequired: result.restartRequired,
+      snapshot: cloud.snapshot(),
+    });
+  }));
+
+  // Bibliothèque vidéos
+  app.post('/api/cloud/videos', cloudUploadHandler(uploadCloudVideo, 'video', CLOUD_MAX_VIDEO_MB, async (req, res) => {
+    const video = cloud.importVideo({ tempPath: req.file.path, originalName: req.file.originalname });
+    res.status(202).json({ ok: true, video, snapshot: cloud.snapshot() });
+  }));
+
+  app.patch('/api/cloud/videos/:id', asyncRoute(async (req, res) => {
+    const video = cloud.renameVideo(req.params.id, (req.body || {}).name);
+    res.json({ ok: true, video, snapshot: cloud.snapshot() });
+  }));
+
+  app.delete('/api/cloud/videos/:id', asyncRoute(async (req, res) => {
+    const result = cloud.deleteVideo(req.params.id);
+    res.json({ ...result, snapshot: cloud.snapshot() });
+  }));
+
+  app.get('/api/cloud/videos/:id/file', (req, res, next) => {
+    const found = cloud.getVideoFile(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Vidéo introuvable ou en cours de traitement.' });
+    res.set('Content-Type', 'video/mp4');
+    res.set('Cache-Control', 'private, max-age=0');
+    res.sendFile(found.path, err => {
+      if (err && !res.headersSent) next(err);
+    });
+  });
+
+  app.get('/api/cloud/videos/:id/thumb', (req, res, next) => {
+    const found = cloud.getVideoThumb(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Miniature introuvable.' });
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.sendFile(found.path, err => {
+      if (err && !res.headersSent) next(err);
+    });
+  });
+
+  // Soundboard
+  app.post('/api/cloud/sounds', cloudUploadHandler(uploadCloudSound, 'audio', CLOUD_MAX_SOUND_MB, async (req, res) => {
+    const sound = cloud.importSound({ tempPath: req.file.path, originalName: req.file.originalname });
+    res.status(202).json({ ok: true, sound, snapshot: cloud.snapshot() });
+  }));
+
+  app.patch('/api/cloud/sounds/:id', asyncRoute(async (req, res) => {
+    const sound = cloud.renameSound(req.params.id, (req.body || {}).name);
+    res.json({ ok: true, sound, snapshot: cloud.snapshot() });
+  }));
+
+  app.delete('/api/cloud/sounds/:id', asyncRoute(async (req, res) => {
+    const result = cloud.deleteSound(req.params.id);
+    res.json({ ...result, snapshot: cloud.snapshot() });
+  }));
+
+  app.post('/api/cloud/soundboard/:id/play', asyncRoute(async (req, res) => {
+    const result = cloud.playSound(req.params.id, req.body || {});
+    res.json({ ...result, snapshot: cloud.snapshot() });
+  }));
+
+  app.get('/api/cloud/sounds/:id/file', (req, res, next) => {
+    const found = cloud.getSoundFile(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Son introuvable.' });
+    const ext = path.extname(found.path).toLowerCase();
+    res.set('Content-Type', CLOUD_MEDIA_MIME[ext] || 'audio/mpeg');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.sendFile(found.path, err => {
+      if (err && !res.headersSent) next(err);
+    });
+  });
+
+  app.get('/api/cloud/sessions', asyncRoute(async (req, res) => {
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    res.json({ ok: true, sessions: cloud.db.listSessions(limit) });
+  }));
+}
+
 // ── Pages & statiques ───────────────────────────────────────────────────────
 // Redirections pratiques (noms d'URL courants)
 app.get(['/studio', '/studio/', '/dashboard', '/dashboard/'], (req, res) => res.redirect(302, '/control'));
 app.get(['/live', '/live/'], (req, res) => res.redirect(302, '/overlay'));
+app.get(['/live-cloud', '/live-cloud/'], (req, res) => res.redirect(302, '/cloud'));
 
 function sendPage(file) {
   return (req, res) => {
@@ -881,6 +1256,7 @@ app.get(['/', '/index.html'], sendPage('index.html'));
 app.get(['/overlay', '/overlay/'], sendPage('overlay.html'));
 app.get(['/control', '/control/'], sendPage('control.html'));
 app.get(['/audio', '/audio/'], sendPage('audio.html'));
+app.get(['/cloud', '/cloud/', '/tiktok-live-cloud', '/tiktok-live-cloud/'], sendPage('cloud.html'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route API introuvable' }));
 
@@ -931,7 +1307,7 @@ app.use((req, res) => {
   res.status(404).type('html').send(PAGE_404);
 });
 
-// Gestion des erreurs (upload, JSON, etc.)
+// Gestion des erreurs (upload, JSON, cloud, etc.)
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     return res.status(400).json({
@@ -939,6 +1315,10 @@ app.use((err, req, res, next) => {
         ? `Fichier trop volumineux (${MAX_UPLOAD_MB} Mo maximum${ON_VERCEL ? ' sur Vercel' : ''}).`
         : 'Erreur upload : ' + err.message,
     });
+  }
+  if (err && typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600) {
+    if (!res.headersSent) return res.status(err.statusCode).json({ error: err.message || 'Erreur' });
+    return next(err);
   }
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Requête trop volumineuse.' });
   console.error('[server] erreur:', err);
@@ -966,8 +1346,25 @@ if (ON_VERCEL) {
     console.log(`\n🎯 Devine le Logo LIVE — serveur prêt`);
     console.log(`   Site / Studio : http://localhost:${PORT}/control`);
     console.log(`   Overlay LIVE  : http://localhost:${PORT}/overlay`);
+    if (cloud) console.log(`   Live Cloud    : http://localhost:${PORT}/cloud`);
+    else console.log(`   Live Cloud    : indisponible (${cloudInitError || 'non initialisé'})`);
     console.log(`   Accueil       : http://localhost:${PORT}/\n`);
   });
+}
+
+// Arrêt propre (systemd / Docker) : coupe FFmpeg et referme SQLite.
+function gracefulShutdown() {
+  try { if (cloud) cloud.shutdown(); } catch { /* ignore */ }
+  try { if (wss) for (const c of wss.clients) c.terminate(); } catch { /* ignore */ }
+  try { if (wssCloud) for (const c of wssCloud.clients) c.terminate(); } catch { /* ignore */ }
+  try { if (wssCloud) wssCloud.close(); } catch { /* ignore */ }
+  try { if (wss) wss.close(); } catch { /* ignore */ }
+  try { server.close(); } catch { /* ignore */ }
+  setTimeout(() => process.exit(0), 250).unref?.();
+}
+if (!ON_VERCEL) {
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
 }
 
 // En local, `node server.js` écoute sur PORT et exporte le serveur HTTP.

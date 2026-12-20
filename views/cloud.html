@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#06070f" />
+  <title>TikTok Live Cloud — Devine le Logo LIVE</title>
+  <meta name="description" content="Pilote ton serveur TikTok Live Cloud hébergé sur Oracle Cloud : diffusion RTMP vers TikTok 24/7, bibliothèque de vidéos, playlist, soundboard et surveillance du serveur." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@400;500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      var file = location.protocol === 'file:';
+      document.write('<link rel="icon" href="' + (file ? '../public/favicon.svg' : '/favicon.svg') + '" type="image/svg+xml" />');
+      document.write('<link rel="stylesheet" href="' + (file ? '../public/css/cloud.css' : '/css/cloud.css') + '" />');
+    })();
+  </script>
+</head>
+<body class="cloud-body">
+  <div class="cl-bg" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+    <span class="grid-veil"></span>
+  </div>
+
+  <!-- Barre supérieure -->
+  <header class="cl-topbar">
+    <a class="brand" href="/">
+      <span class="brand-logo">🎯</span>
+      <span class="brand-txt">
+        <span class="brand-name">DEVINE LE <span class="grad">LOGO</span></span>
+        <span class="brand-sub">TikTok Live Cloud · Oracle</span>
+      </span>
+    </a>
+    <div class="cl-top-right">
+      <span class="cl-pill" id="wsPill"><span class="dot"></span><span id="wsPillText">Connexion au serveur…</span></span>
+      <span class="cl-pill live-pill" id="livePill"><span class="dot"></span><span id="livePillText">Hors ligne</span></span>
+      <a class="btn ghost hide-sm" href="/control">🎛️ Studio</a>
+      <a class="btn ghost hide-sm" href="/overlay" target="_blank" rel="noopener">📺 Overlay</a>
+      <button class="btn ghost" id="btnLogout" type="button" hidden>🔒 Verrouiller</button>
+    </div>
+  </header>
+
+  <main class="cl-shell">
+    <!-- Serveur indisponible (Vercel / node:sqlite absent) -->
+    <section class="cl-unavailable" id="unavailableBox" hidden>
+      <div class="cl-unavailable-ico">☁️</div>
+      <h1>TikTok Live Cloud indisponible sur cet hébergement</h1>
+      <p id="unavailableMsg">Le moteur cloud nécessite Node.js 22.5+ (ou 24) avec FFmpeg et SQLite.</p>
+      <p>Déploie le projet sur ton <b>VPS Oracle Cloud</b> (Ubuntu ARM64) avec le guide <code>README.md</code> et les scripts du dossier <code>deploy/</code>, puis ouvre <code>/cloud</code> depuis l'adresse du serveur.</p>
+      <div class="cl-unavailable-actions">
+        <a class="btn secondary" href="/control">🎛️ Ouvrir le studio</a>
+        <a class="btn ghost" href="/">← Accueil</a>
+      </div>
+    </section>
+
+    <div id="dashboard">
+      <!-- HERO -->
+      <section class="cl-hero">
+        <div class="cl-hero-txt">
+          <div class="cl-eyebrow"><span class="cl-eyebrow-dot"></span> Oracle Cloud · VPS ARM64 · Diffusion 24/7</div>
+          <h1>TikTok Live <span class="grad">Cloud</span></h1>
+          <p>Ton serveur indépendant diffuse tes vidéos vers TikTok LIVE, même quand ton PC est éteint. Bibliothèque, playlist, soundboard et contrôle du LIVE au même endroit.</p>
+        </div>
+        <div class="cl-hero-actions">
+          <button class="btn primary big" id="btnStart" type="button">▶ Démarrer le LIVE</button>
+          <button class="btn secondary" id="btnRestart" type="button">⟳ Redémarrer</button>
+          <button class="btn danger" id="btnStop" type="button">■ Arrêter</button>
+        </div>
+      </section>
+
+      <div class="cl-alert" id="globalAlert" hidden></div>
+
+      <!-- ÉTAT SERVEUR + CONTRÔLE LIVE -->
+      <div class="cl-grid cl-grid-top">
+        <!-- Serveur -->
+        <section class="cl-card" id="serverCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">🛰️</span> Serveur Oracle Cloud</h2>
+            <span class="cl-badge" id="serverBadge">Synchronisation…</span>
+          </div>
+          <div class="cl-server-id">
+            <div><span class="k">Hôte</span><span class="v" id="srvHost">—</span></div>
+            <div><span class="k">Système</span><span class="v" id="srvOs">—</span></div>
+            <div><span class="k">Node.js</span><span class="v" id="srvNode">—</span></div>
+            <div><span class="k">FFmpeg</span><span class="v" id="srvFfmpeg">—</span></div>
+            <div><span class="k">Région Oracle</span><span class="v" id="srvRegion">—</span></div>
+            <div><span class="k">Uptime serveur</span><span class="v" id="srvUptime">—</span></div>
+          </div>
+          <div class="cl-metrics">
+            <div class="cl-metric" id="mCpu">
+              <div class="cl-metric-top"><span>CPU</span><b id="mCpuVal">—</b></div>
+              <div class="cl-bar"><i id="mCpuBar"></i></div>
+              <div class="cl-metric-sub" id="mCpuSub">—</div>
+            </div>
+            <div class="cl-metric" id="mRam">
+              <div class="cl-metric-top"><span>RAM</span><b id="mRamVal">—</b></div>
+              <div class="cl-bar"><i id="mRamBar"></i></div>
+              <div class="cl-metric-sub" id="mRamSub">—</div>
+            </div>
+            <div class="cl-metric" id="mDisk">
+              <div class="cl-metric-top"><span>Stockage</span><b id="mDiskVal">—</b></div>
+              <div class="cl-bar"><i id="mDiskBar"></i></div>
+              <div class="cl-metric-sub" id="mDiskSub">—</div>
+            </div>
+          </div>
+          <div class="cl-checks">
+            <span class="cl-check" id="chkFfmpeg"><i></i> FFmpeg</span>
+            <span class="cl-check" id="chkFfprobe"><i></i> ffprobe</span>
+            <span class="cl-check" id="chkStorage"><i></i> Stockage</span>
+            <span class="cl-check" id="chkEngine"><i></i> Moteur FFmpeg</span>
+            <span class="cl-check" id="chkNetwork"><i></i> Réseau</span>
+          </div>
+        </section>
+
+        <!-- Contrôle du LIVE -->
+        <section class="cl-card cl-live-card is-idle" id="liveCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">🔴</span> Contrôle du LIVE</h2>
+            <span class="cl-badge" id="engineBadge">En attente</span>
+          </div>
+          <div class="cl-live-state">
+            <div class="cl-live-pulse" id="livePulse"><span></span></div>
+            <div class="cl-live-copy">
+              <div class="cl-live-title" id="liveStateTitle">En attente</div>
+              <div class="cl-live-sub" id="liveStateSub">Aucune diffusion en cours.</div>
+            </div>
+            <div class="cl-elapsed">
+              <span class="cl-elapsed-label">Temps de LIVE</span>
+              <span class="cl-elapsed-val" id="liveElapsed">00:00:00</span>
+            </div>
+          </div>
+          <div class="cl-live-note" id="liveConfirmNote">Le badge « EN DIRECT » n'apparaît que lorsque FFmpeg confirme l'envoi des images vers TikTok.</div>
+
+          <div class="cl-live-current" id="liveCurrent" hidden>
+            <div class="cl-lc-thumb" id="liveThumbWrap"><img id="liveThumb" alt="" hidden /><span id="liveThumbFallback">🎬</span></div>
+            <div class="cl-lc-txt">
+              <div class="cl-lc-k">Source en cours</div>
+              <div class="cl-lc-v" id="liveSource">—</div>
+              <div class="cl-lc-meta" id="liveMeta">—</div>
+            </div>
+          </div>
+
+          <div class="cl-live-stats">
+            <div class="cl-stat"><span class="k">Images</span><span class="v" id="liveFrames">0</span></div>
+            <div class="cl-stat"><span class="k">FPS</span><span class="v" id="liveFps">—</span></div>
+            <div class="cl-stat"><span class="k">Débit</span><span class="v" id="liveBitrate">—</span></div>
+            <div class="cl-stat"><span class="k">Envoyé</span><span class="v" id="liveSize">0 o</span></div>
+            <div class="cl-stat"><span class="k">Redémarrages</span><span class="v" id="liveRestarts">0</span></div>
+            <div class="cl-stat"><span class="k">Sons actifs</span><span class="v" id="liveSounds">0</span></div>
+          </div>
+
+          <div class="cl-live-buttons">
+            <button class="btn primary" id="btnStart2" type="button">▶ Démarrer</button>
+            <button class="btn secondary" id="btnRestart2" type="button">⟳ Redémarrer</button>
+            <button class="btn danger" id="btnStop2" type="button">■ Arrêter</button>
+          </div>
+
+          <div class="cl-error-box" id="liveError" hidden></div>
+
+          <div class="cl-process-line">
+            <span>Processus FFmpeg : <b id="livePid">—</b></span>
+            <span>Session : <b id="liveSession">—</b></span>
+            <span>Confirmé : <b id="liveConfirmed">—</b></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- CONFIG TIKTOK + RÉGLAGES -->
+      <div class="cl-grid cl-grid-2">
+        <!-- Configuration TikTok -->
+        <section class="cl-card" id="configCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">🎵</span> Configuration TikTok LIVE</h2>
+            <span class="cl-badge" id="tikTokBadge">Non configurée</span>
+          </div>
+          <div class="cl-secret-state">
+            <span class="cl-secret-chip" id="chipRtmp"><i></i> URL RTMP</span>
+            <span class="cl-secret-chip" id="chipKey"><i></i> Clé de stream</span>
+            <span class="cl-secret-updated" id="cfgUpdated"></span>
+          </div>
+          <form id="configForm" class="cl-form" autocomplete="off">
+            <label for="cfgRtmpUrl">URL du serveur RTMP TikTok</label>
+            <div class="cl-input-row">
+              <input id="cfgRtmpUrl" type="password" placeholder="rtmp://… ou rtmps://… (laisser vide pour conserver)" spellcheck="false" autocomplete="new-password" />
+              <button class="btn ghost" id="btnClearRtmp" type="button" title="Supprimer l'URL RTMP enregistrée">Effacer</button>
+            </div>
+            <div class="cl-hint">Copie l'URL RTMP fournie par TikTok LIVE Studio (elle commence par <code>rtmp://</code> ou <code>rtmps://</code>).</div>
+
+            <label for="cfgStreamKey">Clé de stream TikTok</label>
+            <div class="cl-input-row">
+              <input id="cfgStreamKey" type="password" placeholder="Clé enregistrée (masquée) — laisser vide pour conserver" spellcheck="false" autocomplete="new-password" />
+              <button class="btn ghost" id="btnClearKey" type="button" title="Supprimer la clé de stream enregistrée">Effacer</button>
+            </div>
+            <div class="cl-hint">Utilise uniquement la clé fournie par TikTok (aucune récupération automatique). Elle est chiffrée sur le serveur (AES-256-GCM) et n'est jamais renvoyée au navigateur.</div>
+
+            <label for="cfgStreamName">Nom de la diffusion</label>
+            <input id="cfgStreamName" type="text" maxlength="80" placeholder="Ex : Live du soir" spellcheck="false" />
+
+            <div class="cl-form-actions">
+              <button class="btn primary" id="btnSaveConfig" type="submit">💾 Enregistrer la configuration</button>
+              <span class="cl-save-note" id="configSaveNote"></span>
+            </div>
+          </form>
+        </section>
+
+        <!-- Diffusion & encodage -->
+        <section class="cl-card" id="settingsCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">⚙️</span> Diffusion &amp; encodage</h2>
+            <span class="cl-badge" id="settingsBadge">Optimisé VPS</span>
+          </div>
+          <form id="settingsForm" class="cl-form" autocomplete="off">
+            <div class="cl-form-grid">
+              <div class="cl-field">
+                <label for="setMode">Mode de diffusion</label>
+                <select id="setMode">
+                  <option value="single">Vidéo unique (une fois)</option>
+                  <option value="loop">Vidéo en boucle</option>
+                  <option value="playlist">Playlist</option>
+                </select>
+              </div>
+              <div class="cl-field" id="singleVideoWrap">
+                <label for="setSingleVideo">Vidéo à diffuser</label>
+                <select id="setSingleVideo"></select>
+              </div>
+              <div class="cl-field">
+                <label for="setResolution">Résolution de sortie</label>
+                <select id="setResolution"></select>
+              </div>
+              <div class="cl-field">
+                <label for="setFps">Images par seconde</label>
+                <select id="setFps">
+                  <option value="24">24 i/s</option>
+                  <option value="25">25 i/s</option>
+                  <option value="30">30 i/s</option>
+                </select>
+              </div>
+              <div class="cl-field">
+                <label for="setCodec">Codec vidéo</label>
+                <select id="setCodec">
+                  <option value="libx264">H.264 (libx264) — compatible</option>
+                  <option value="libx265">H.265 (libx265) — plus lourd</option>
+                </select>
+              </div>
+              <div class="cl-field">
+                <label for="setPreset">Préréglage d'encodage</label>
+                <select id="setPreset">
+                  <option value="ultrafast">Ultra rapide (ultrafast)</option>
+                  <option value="superfast">Super rapide (superfast)</option>
+                  <option value="veryfast">Très rapide (veryfast)</option>
+                  <option value="faster">Rapide (faster)</option>
+                  <option value="fast">Équilibré (fast)</option>
+                  <option value="medium">Qualité (medium)</option>
+                </select>
+              </div>
+              <div class="cl-field cl-field-wide">
+                <div class="cl-field-head"><label for="setBitrate">Débit vidéo</label><span class="cl-range-val" id="bitrateVal">2500 kbps</span></div>
+                <input type="range" id="setBitrate" min="500" max="8000" step="100" />
+                <div class="cl-hint">Pour le palier gratuit Oracle : 1500 à 3000 kbps suffisent largement. Un débit plus élevé consomme plus de CPU et de bande passante.</div>
+              </div>
+              <div class="cl-field">
+                <label for="setAudioBitrate">Débit audio</label>
+                <select id="setAudioBitrate">
+                  <option value="64">64 kbps</option>
+                  <option value="96">96 kbps</option>
+                  <option value="128">128 kbps</option>
+                  <option value="160">160 kbps</option>
+                  <option value="192">192 kbps</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="cl-playlist-block" id="playlistWrap" hidden>
+              <div class="cl-subhead">
+                <h3>Playlist de diffusion</h3>
+                <div class="cl-add-row">
+                  <select id="playlistAddSelect" aria-label="Vidéo à ajouter à la playlist"></select>
+                  <button class="btn secondary" id="btnPlaylistAdd" type="button">＋ Ajouter</button>
+                </div>
+              </div>
+              <ol class="cl-playlist" id="playlistList"></ol>
+              <div class="cl-empty cl-empty-sm" id="playlistEmpty">La playlist est vide : ajoute des vidéos prêtes pour pouvoir diffuser en mode playlist.</div>
+              <div class="cl-hint">L'ordre de la liste est l'ordre de diffusion. Utilise ▲ ▼ pour réordonner.</div>
+              <div class="cl-form-grid cl-form-grid-tight">
+                <div class="cl-field">
+                  <label for="setTransition">Transition entre vidéos</label>
+                  <select id="setTransition">
+                    <option value="cut">Coupe franche</option>
+                    <option value="fade">Fondu enchaîné</option>
+                  </select>
+                </div>
+                <div class="cl-field cl-check-field">
+                  <label class="cl-switch"><input type="checkbox" id="setPlaylistLoop" /><span class="cl-switch-ui"></span><span>Lire la playlist en boucle</span></label>
+                  <div class="cl-hint" id="transitionHint">Le fondu enchaîné n'est pas compatible avec la lecture en boucle.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cl-toggles">
+              <label class="cl-switch"><input type="checkbox" id="setAutoRestart" /><span class="cl-switch-ui"></span><span>Redémarrer automatiquement FFmpeg en cas de coupure</span></label>
+              <label class="cl-switch"><input type="checkbox" id="setAutoStart" /><span class="cl-switch-ui"></span><span>Relancer le LIVE automatiquement au démarrage du serveur</span></label>
+            </div>
+
+            <div class="cl-form-actions">
+              <button class="btn primary" id="btnSaveSettings" type="submit">💾 Enregistrer les réglages</button>
+              <span class="cl-save-note" id="settingsSaveNote"></span>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- BIBLIOTHÈQUE VIDÉOS -->
+      <section class="cl-card" id="videosCard">
+        <div class="cl-card-head">
+          <h2><span class="ico">🎬</span> Bibliothèque vidéos <span class="cl-count" id="videosCount">0</span></h2>
+          <div class="cl-head-actions">
+            <span class="cl-limit" id="videosLimitHint"></span>
+            <label class="btn primary cl-upload-btn" for="videoInput">⬆ Importer une vidéo</label>
+            <input type="file" id="videoInput" accept=".mp4,.mov,.m4v,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.flv,.3gp,.ogv,video/*" hidden />
+          </div>
+        </div>
+        <div class="cl-upload-progress" id="videoUploadBox" hidden>
+          <div class="cl-up-top"><span id="videoUploadName">—</span><b id="videoUploadPct">0 %</b></div>
+          <div class="cl-bar"><i id="videoUploadBar"></i></div>
+          <div class="cl-hint" id="videoUploadHint">Envoi vers le serveur Oracle…</div>
+        </div>
+        <div class="cl-hint">Formats acceptés : MP4, MOV, MKV, WebM, AVI… Chaque vidéo est convertie automatiquement en H.264/AAC 1080×1920 pour un flux fiable, puis ré-encodée en direct selon tes réglages.</div>
+        <div class="cl-media-list" id="videosList"></div>
+        <div class="cl-empty" id="videosEmpty">Aucune vidéo pour l'instant. Importe ta première vidéo pour lancer un LIVE.</div>
+      </section>
+
+      <!-- SOUNDBOARD -->
+      <section class="cl-card" id="soundsCard">
+        <div class="cl-card-head">
+          <h2><span class="ico">🔊</span> Soundboard <span class="cl-count" id="soundsCount">0</span></h2>
+          <div class="cl-head-actions">
+            <div class="cl-sb-vol">
+              <label for="sbVolume">Volume</label>
+              <input type="range" id="sbVolume" min="0" max="1.2" step="0.05" value="0.9" />
+              <span id="sbVolumeVal">90 %</span>
+            </div>
+            <label class="btn primary cl-upload-btn" for="soundInput">⬆ Importer un son</label>
+            <input type="file" id="soundInput" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,.webm,.opus,audio/*" hidden />
+          </div>
+        </div>
+        <div class="cl-upload-progress" id="soundUploadBox" hidden>
+          <div class="cl-up-top"><span id="soundUploadName">—</span><b id="soundUploadPct">0 %</b></div>
+          <div class="cl-bar"><i id="soundUploadBar"></i></div>
+          <div class="cl-hint" id="soundUploadHint">Envoi vers le serveur Oracle…</div>
+        </div>
+        <div class="cl-hint">Déclenche des sons pour les mélanger en direct à l'audio du LIVE (via le moteur FFmpeg). Les envois sont disponibles uniquement quand le LIVE est confirmé <b>EN DIRECT</b>.</div>
+        <div class="cl-media-list cl-sound-list" id="soundsList"></div>
+        <div class="cl-empty" id="soundsEmpty">Aucun son importé. Ajoute des MP3, WAV, OGG… pour animer tes lives.</div>
+      </section>
+
+      <!-- SESSIONS + JOURNAL -->
+      <div class="cl-grid cl-grid-2">
+        <section class="cl-card" id="sessionsCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">🗂️</span> Historique des sessions</h2>
+            <span class="cl-badge" id="sessionsBadge">0 session</span>
+          </div>
+          <div class="cl-table-wrap">
+            <table class="cl-table">
+              <thead>
+                <tr>
+                  <th>Début</th>
+                  <th>Source</th>
+                  <th>Durée</th>
+                  <th>Redém.</th>
+                  <th>Statut</th>
+                </tr>
+              </thead>
+              <tbody id="sessionsBody"></tbody>
+            </table>
+          </div>
+          <div class="cl-empty" id="sessionsEmpty">Aucune session de diffusion pour l'instant.</div>
+        </section>
+
+        <section class="cl-card" id="eventsCard">
+          <div class="cl-card-head">
+            <h2><span class="ico">📜</span> Journal du serveur</h2>
+            <span class="cl-badge" id="eventsBadge">0 événement</span>
+          </div>
+          <div class="cl-events" id="eventsList"></div>
+          <div class="cl-empty" id="eventsEmpty">Aucun événement enregistré.</div>
+        </section>
+      </div>
+
+      <!-- INFRASTRUCTURE -->
+      <section class="cl-card cl-infra" id="infraCard">
+        <div class="cl-card-head">
+          <h2><span class="ico">🛡️</span> Infrastructure &amp; sécurité</h2>
+          <span class="cl-badge" id="infraBadge">Oracle Cloud</span>
+        </div>
+        <div class="cl-infra-grid">
+          <div><span class="k">Hôte de déploiement</span><span class="v" id="infraHost">—</span></div>
+          <div><span class="k">Mode d'exécution</span><span class="v" id="infraContainer">—</span></div>
+          <div><span class="k">Base de données</span><span class="v">SQLite (WAL) · secrets chiffrés AES-256-GCM</span></div>
+          <div><span class="k">Taille max. vidéo</span><span class="v" id="infraMaxVideo">—</span></div>
+          <div><span class="k">Taille max. son</span><span class="v" id="infraMaxSound">—</span></div>
+          <div><span class="k">Redémarrages auto max.</span><span class="v" id="infraMaxRestarts">—</span></div>
+        </div>
+        <div class="cl-hint">Le serveur Oracle est indépendant de ton PC : une fois le LIVE lancé, il continue même si tu fermes ce navigateur ou éteins ton ordinateur. Les secrets TikTok sont chiffrés au repos et ne quittent jamais le serveur.</div>
+      </section>
+
+      <footer class="cl-foot">
+        <span>🎯 Devine le Logo LIVE — TikTok Live Cloud</span>
+        <span>Node.js · FFmpeg · SQLite · WebSocket — serveur Oracle Cloud</span>
+      </footer>
+    </div>
+  </main>
+
+  <!-- Modale générique -->
+  <div class="cl-modal" id="modal" hidden>
+    <div class="cl-modal-backdrop" data-close-modal="1"></div>
+    <div class="cl-modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="cl-modal-head">
+        <h3 id="modalTitle">—</h3>
+        <button class="cl-modal-x" id="modalClose" type="button" aria-label="Fermer">✕</button>
+      </div>
+      <div class="cl-modal-body" id="modalBody"></div>
+      <div class="cl-modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <!-- Verrouillage par jeton administrateur (CLOUD_ADMIN_TOKEN) -->
+  <div class="cl-gate" id="authGate" hidden>
+    <div class="cl-gate-card">
+      <div class="cl-gate-ico">🔐</div>
+      <h2>Accès administrateur</h2>
+      <p>Ce serveur TikTok Live Cloud est protégé par un jeton administrateur (<code>CLOUD_ADMIN_TOKEN</code>). Saisis-le pour piloter la diffusion.</p>
+      <form id="authForm" autocomplete="off">
+        <input id="authToken" type="password" placeholder="Jeton administrateur" spellcheck="false" autocomplete="current-password" />
+        <button class="btn primary big" id="authSubmit" type="submit">🔓 Déverrouiller</button>
+      </form>
+      <div class="cl-gate-error" id="authError" hidden></div>
+      <div class="cl-gate-note">Le jeton n'est jamais enregistré sur le disque du serveur : il est échangé contre un cookie de session HttpOnly.</div>
+    </div>
+  </div>
+
+  <div class="cl-toasts" id="toasts" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var rel = location.protocol === 'file:' ? '../public/js/' : '/js/';
+      var s = document.createElement('script');
+      s.src = rel + 'cloud.js';
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>
